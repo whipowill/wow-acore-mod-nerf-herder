@@ -157,6 +157,10 @@ NerfHerder.Arena.Unrated.Lose.APReward = 0
 # Together with the win reward above, a win and a loss cancel each other out at 100/100.
 NerfHerder.Arena.Unrated.Lose.APCost = 100
 
+# arena points TAKEN for leaving (or logging out of) an unrated game while it is being played (0=off). Leaving before the gates open, or after the
+# game has ended, costs nothing. Never below 0 points.
+NerfHerder.Arena.Unrated.Leave.APCost = 100
+
 #################################################
 # CROWD CONTROL IN BATTLEGROUNDS AND ARENAS
 #################################################

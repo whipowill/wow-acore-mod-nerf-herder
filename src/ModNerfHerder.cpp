@@ -72,6 +72,7 @@ uint32_t NerfHerder_Arena_Unrated_Enabled = 1;
 uint32_t NerfHerder_Arena_Unrated_MinDuration = 30;
 uint32_t NerfHerder_Arena_Unrated_Win_APReward = 100;
 uint32_t NerfHerder_Arena_Unrated_Lose_APReward = 0;
+uint32_t NerfHerder_Arena_Unrated_Leave_APCost = 100; // arena points TAKEN for leaving an unrated game that is in progress (never below 0 points)
 uint32_t NerfHerder_Arena_Unrated_Lose_APCost = 100; // arena points TAKEN for losing an unrated game (never below 0 points)
 
 float NerfHerder_Battleground_DamageRate = 0;
@@ -161,6 +162,7 @@ public:
         NerfHerder_Arena_Unrated_Win_APReward = sConfigMgr->GetOption<int>("NerfHerder.Arena.Unrated.Win.APReward", 100);
         NerfHerder_Arena_Unrated_Lose_APReward = sConfigMgr->GetOption<int>("NerfHerder.Arena.Unrated.Lose.APReward", 0);
         NerfHerder_Arena_Unrated_Lose_APCost = sConfigMgr->GetOption<int>("NerfHerder.Arena.Unrated.Lose.APCost", 100);
+        NerfHerder_Arena_Unrated_Leave_APCost = sConfigMgr->GetOption<int>("NerfHerder.Arena.Unrated.Leave.APCost", 100);
 
         NerfHerder_PartyNerf_Enabled = sConfigMgr->GetOption<int>("NerfHerder.PartyNerfEnabled", 0);
         NerfHerder_RaidFixes_Enabled = sConfigMgr->GetOption<int>("NerfHerder.RaidFixesEnabled", 0);
@@ -2205,6 +2207,16 @@ class NerfHerderBattleground: public AllBattlegroundScript
 {
 public:
     NerfHerderBattleground() : AllBattlegroundScript("NerfHerderBattleground") {}
+
+    // leaving (or logging out of) an unrated arena that is still being played counts as a loss: it costs arena points, like losing.
+    // A match that has already ended (STATUS_WAIT_LEAVE) or has not started (gates closed) costs nothing.
+    void OnBattlegroundRemovePlayerAtLeave(Battleground* bg, Player* player)
+    {
+        if (!NerfHerder_Enabled || !NerfHerder_Arena_Unrated_Enabled || !NerfHerder_Arena_Unrated_Leave_APCost) return;
+        if (!bg->isArena() || bg->isRated() || bg->GetStatus() != STATUS_IN_PROGRESS) return;
+
+        NerfHerderHelper::TakeArenaPoints(player, NerfHerder_Arena_Unrated_Leave_APCost, 1);
+    }
 
     void OnBattlegroundEndReward(Battleground* bg, Player* player, TeamId winnerTeamId)
     {
