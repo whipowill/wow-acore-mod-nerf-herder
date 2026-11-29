@@ -17,6 +17,7 @@ Each of these features is optional.  Does not affect world database.  Uninstalli
     - Nerf world bosses to be defeatable w/ small party
 - PvP
     - Nerf battleground damage and healing as a percentage
+    - Shorten crowd control effects duration
     - Customize battleground rewards w/ win, lose, and per kill settings
     - Flag all world faction NPCs as PvP who grant honor (and gold) on kill
     - Incentivize faction town raids by giving a chance for world buff

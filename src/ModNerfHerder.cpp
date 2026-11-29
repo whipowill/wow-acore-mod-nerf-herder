@@ -13,6 +13,8 @@
 #include "Spell.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
+#include "GameTime.h"
+#include "Random.h"
 #include <unordered_map>
 #include <ctime>
 #include <random>
@@ -65,8 +67,21 @@ uint32_t NerfHerder_Battleground_PerKill_APReward = 0;
 uint32_t NerfHerder_Battleground_PerKill_GoldReward = 0;
 uint32_t NerfHerder_Battleground_PerKill_XPReward = 0;
 
+// unrated arena games only (rated games are never touched by these)
+uint32_t NerfHerder_Arena_Unrated_Enabled = 1;
+uint32_t NerfHerder_Arena_Unrated_MinDuration = 30;
+uint32_t NerfHerder_Arena_Unrated_Win_APReward = 100;
+uint32_t NerfHerder_Arena_Unrated_Lose_APReward = 0;
+uint32_t NerfHerder_Arena_Unrated_Lose_APCost = 100; // arena points TAKEN for losing an unrated game (never below 0 points)
+
 float NerfHerder_Battleground_DamageRate = 0;
 float NerfHerder_Battleground_HealingRate = 0;
+
+// crowd control duration in battlegrounds and arenas (the technique mod-autobalance uses: shorten the aura when it is applied)
+uint32_t NerfHerder_CC_Enabled = 0;
+float NerfHerder_CC_Arena_DurationRate = 1.0f;
+float NerfHerder_CC_Battleground_DurationRate = 1.0f;
+uint32_t NerfHerder_CC_MinDurationMs = 1000;
 
 uint32_t NerfHerder_PartyNerf_Enabled = 0;
 uint32_t NerfHerder_RaidFixes_Enabled = 0;
@@ -114,6 +129,12 @@ public:
         NerfHerder_Battleground_DamageRate = sConfigMgr->GetOption<float>("NerfHerder.Battleground.DamageRate", 0);
         NerfHerder_Battleground_HealingRate = sConfigMgr->GetOption<float>("NerfHerder.Battleground.HealingRate", 0);
 
+        NerfHerder_CC_Enabled = sConfigMgr->GetOption<int>("NerfHerder.CC.Enabled", 0);
+        float const ccRate = sConfigMgr->GetOption<float>("NerfHerder.CC.DurationRate", 1.0f);
+        NerfHerder_CC_Arena_DurationRate = sConfigMgr->GetOption<float>("NerfHerder.CC.Arena.DurationRate", ccRate);
+        NerfHerder_CC_Battleground_DurationRate = sConfigMgr->GetOption<float>("NerfHerder.CC.Battleground.DurationRate", ccRate);
+        NerfHerder_CC_MinDurationMs = sConfigMgr->GetOption<int>("NerfHerder.CC.MinDurationMs", 1000);
+
         NerfHerder_Battleground_Win_HKReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.Win.HKReward", 0);
         NerfHerder_Battleground_Win_RepReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.Win.RepReward", 0);
         NerfHerder_Battleground_Win_HonorReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.Win.HonorReward", 0);
@@ -134,6 +155,12 @@ public:
         NerfHerder_Battleground_PerKill_APReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.PerKill.APReward", 0);
         NerfHerder_Battleground_PerKill_GoldReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.PerKill.GoldReward", 0);
         NerfHerder_Battleground_PerKill_XPReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.PerKill.XPReward", 0);
+
+        NerfHerder_Arena_Unrated_Enabled = sConfigMgr->GetOption<int>("NerfHerder.Arena.Unrated.Enabled", 1);
+        NerfHerder_Arena_Unrated_MinDuration = sConfigMgr->GetOption<int>("NerfHerder.Arena.Unrated.MinDuration", 30);
+        NerfHerder_Arena_Unrated_Win_APReward = sConfigMgr->GetOption<int>("NerfHerder.Arena.Unrated.Win.APReward", 100);
+        NerfHerder_Arena_Unrated_Lose_APReward = sConfigMgr->GetOption<int>("NerfHerder.Arena.Unrated.Lose.APReward", 0);
+        NerfHerder_Arena_Unrated_Lose_APCost = sConfigMgr->GetOption<int>("NerfHerder.Arena.Unrated.Lose.APCost", 100);
 
         NerfHerder_PartyNerf_Enabled = sConfigMgr->GetOption<int>("NerfHerder.PartyNerfEnabled", 0);
         NerfHerder_RaidFixes_Enabled = sConfigMgr->GetOption<int>("NerfHerder.RaidFixesEnabled", 0);
@@ -233,6 +260,41 @@ public:
     static std::vector<raidDmgMultiMobsData> raidDmgMultiMobsMap;
     static std::vector<raidDmgMultiSpellsData> raidDmgMultiSpellsMap;
 
+    // The DataMap key is a std::string: a literal here would build (and heap-allocate, it is longer than the small-string buffer) a new string on EVERY
+    // call, and this is called for every creature on every update. One shared string instead.
+    static NerfHerderCreatureInfo* GetInfo(Unit* unit)
+    {
+        static std::string const key = "NerfHerderCreatureInfo";
+        return unit->CustomData.GetDefault<NerfHerderCreatureInfo>(key);
+    }
+
+    // The raid-fix tables above are lists that were scanned in full for every hit and every creature update. These indexes (built once in
+    // BuildRaidIndex(), called from AddSC) give only the entries of the map the unit is on, which is empty almost everywhere.
+    template <class T> using MapIndex = std::unordered_map<uint32_t, std::vector<T const*>>;
+    static MapIndex<raidDisallowedAurasData> raidDisallowedAurasByMap;
+    static MapIndex<raidDisallowedMobsData> raidDisallowedMobsByMap;
+    static MapIndex<raidBleedingMobsData> raidBleedingMobsByMap;
+    static MapIndex<raidHealMultiMobsData> raidHealMultiMobsByMap;
+    static MapIndex<raidDmgMultiMobsData> raidDmgMultiMobsByMap;
+    static MapIndex<raidDmgMultiSpellsData> raidDmgMultiSpellsByMap;
+
+    template <class T> static std::vector<T const*> const& ForMap(MapIndex<T> const& index, uint32_t mapId)
+    {
+        static std::vector<T const*> const none;
+        auto it = index.find(mapId);
+        return it == index.end() ? none : it->second;
+    }
+
+    template <class T> static MapIndex<T> BuildMapIndex(std::vector<T> const& rows)
+    {
+        MapIndex<T> index;
+        for (T const& row : rows)
+            index[row.map_id].push_back(&row);
+        return index;
+    }
+
+    static void BuildRaidIndex();
+
     static uint32 GetBattlegroundFactionId(Player* player)
     {
         uint32 faction_id = 0;
@@ -327,6 +389,22 @@ public:
         player->ModifyArenaPoints(amount);
     }
 
+    // the opposite of GrantRewardArena: takes arena points away (a player can never go below 0, so at most what they have is taken)
+    static void TakeArenaPoints(Player* player, uint32_t amount, uint32_t is_announce = 0)
+    {
+        uint32_t const taken = std::min<uint32_t>(amount, player->GetArenaPoints());
+
+        if (is_announce)
+        {
+            std::ostringstream ss;
+            ss << "|cffe53935You lost " << taken << " arena points.|r";
+            ChatHandler(player->GetSession()).PSendSysMessage(ss.str().c_str());
+        }
+
+        if (taken)
+            player->ModifyArenaPoints(-static_cast<int32>(taken));
+    }
+
     static void GrantRewardRep(Player* player, uint32_t faction_id, uint32_t amount, uint32_t is_announce = 0)
     {
         if (is_announce)
@@ -360,43 +438,21 @@ public:
         if (!NerfHerder_WorldBuff_Enabled) return;
 
         // log the time
-        uint32_t timestamp = std::time(nullptr);
+        uint32_t timestamp = static_cast<uint32_t>(GameTime::GetGameTime().count());
 
-        // Seed the random number generator
-        std::random_device rd;
-        std::mt19937 gen(rd());
-
-        // Define the range for random percentage
-        double minPercentage = 0.0;
-        double maxPercentage = 1.0;
-
-        // Generate a random percentage
-        std::uniform_real_distribution<double> dis(minPercentage, maxPercentage);
-        double randomNumber = dis(gen);
-
-        // if we don't roll to trigger world buff, bail
-        if (randomNumber > NerfHerder_WorldBuff_KillChance)
+        // cooldown first (cheap): has it been enough time since the last world buff for this faction?  if not, bail
+        uint32_t& lastBuffTime = player->GetTeamId() == TEAM_ALLIANCE ? NerfHerder_WorldBuff_Alliance_LastBuffTime : NerfHerder_WorldBuff_Horde_LastBuffTime;
+        if (player->GetTeamId() != TEAM_ALLIANCE && player->GetTeamId() != TEAM_HORDE)
+            return;
+        if ((timestamp - lastBuffTime) < (NerfHerder_WorldBuff_Cooldown * 60))
             return;
 
-        // flight checks
-        if (player->GetTeamId() == TEAM_ALLIANCE)
-        {
-            // has it been enough time since last world buff?  if not, bail
-            if ((timestamp - NerfHerder_WorldBuff_Alliance_LastBuffTime) < (NerfHerder_WorldBuff_Cooldown * 60))
-                return;
+        // if we don't roll to trigger world buff, bail (the core's shared generator: no new random_device + mt19937 per call)
+        if (frand(0.0f, 1.0f) > NerfHerder_WorldBuff_KillChance)
+            return;
 
-            // at this point, we are going to world buff so log it
-            NerfHerder_WorldBuff_Alliance_LastBuffTime = timestamp;
-        }
-        else if (player->GetTeamId() == TEAM_HORDE)
-        {
-            // has it been enough time since last world buff?  if not, bail
-            if ((timestamp - NerfHerder_WorldBuff_Horde_LastBuffTime) < (NerfHerder_WorldBuff_Cooldown * 60))
-                return;
-
-            // at this point, we are going to world buff so log it
-            NerfHerder_WorldBuff_Horde_LastBuffTime = timestamp;
-        }
+        // at this point, we are going to world buff so log it
+        lastBuffTime = timestamp;
 
         // choose which buff to give
         uint32_t chosen_buff = 0;
@@ -443,13 +499,14 @@ public:
     {
         uint32_t zone_id = creature->GetZoneId();
 
-        if (NerfHerderHelper::zoneDataMap.find(zone_id) == NerfHerderHelper::zoneDataMap.end())
+        auto it = NerfHerderHelper::zoneDataMap.find(zone_id);
+        if (it == NerfHerderHelper::zoneDataMap.end())
             return 0;
 
-        return NerfHerderHelper::zoneDataMap[zone_id].maxLevel;
+        return it->second.maxLevel;
     }
 
-    static int32_t GetNerfValueHP(uint32_t current_health)
+    static int32_t GetNerfValueHP(uint32_t /*current_health*/)
     {
         return 0; // disable this for now, never nerf health
 
@@ -504,7 +561,7 @@ public:
             return false;
 
         // load info
-        NerfHerderCreatureInfo *creatureInfo = unit->CustomData.GetDefault<NerfHerderCreatureInfo>("NerfHerderCreatureInfo");
+        NerfHerderCreatureInfo *creatureInfo = NerfHerderHelper::GetInfo(unit);
 
         // get the last timestamp saved
         uint32_t last = 0;
@@ -514,7 +571,7 @@ public:
             last = creatureInfo->last_minute;
 
         // get the current time
-        uint32_t time = GetEpochTime().count();
+        uint32_t time = static_cast<uint32_t>(GameTime::GetGameTime().count()); // cached by the world update, no system call
 
         // if this creature had no last timestamp...
         if (!last)
@@ -551,7 +608,7 @@ public:
         if (creature->isDead()) return; // go no further
 
         // load info
-        NerfHerderCreatureInfo *creatureInfo = creature->CustomData.GetDefault<NerfHerderCreatureInfo>("NerfHerderCreatureInfo");
+        NerfHerderCreatureInfo *creatureInfo = NerfHerderHelper::GetInfo(creature);
 
         // if not a modified creature, bail...
         if (!creatureInfo->is_altered) return;
@@ -586,7 +643,7 @@ public:
     static void UpdateCreatureWorld(Creature* creature, uint32_t new_level)
     {
         // load info
-        NerfHerderCreatureInfo *creatureInfo = creature->CustomData.GetDefault<NerfHerderCreatureInfo>("NerfHerderCreatureInfo");
+        NerfHerderCreatureInfo *creatureInfo = NerfHerderHelper::GetInfo(creature);
 
         // if creature is already altered, bail...
         if (creatureInfo->is_altered) return;
@@ -666,7 +723,7 @@ public:
         if (creature->GetMap()->IsDungeon() || creature->GetMap()->IsRaid() || creature->GetMap()->IsBattlegroundOrArena()) return;
 
         // load info
-        NerfHerderCreatureInfo *creatureInfo = creature->CustomData.GetDefault<NerfHerderCreatureInfo>("NerfHerderCreatureInfo");
+        NerfHerderCreatureInfo *creatureInfo = NerfHerderHelper::GetInfo(creature);
 
         // reset (this checks a mob to see if they need to be renerfed, and will do so)
         NerfHerderHelper::ResetCreatureWorld(creature);
@@ -741,7 +798,7 @@ public:
             return;
 
         // load info
-        NerfHerderCreatureInfo *creatureInfo = creature->CustomData.GetDefault<NerfHerderCreatureInfo>("NerfHerderCreatureInfo");
+        NerfHerderCreatureInfo *creatureInfo = NerfHerderHelper::GetInfo(creature);
 
         // if not a modified creature, bail...
         //if (!creatureInfo->is_altered) return;
@@ -770,7 +827,7 @@ public:
     static void UpdatePlayerParty(Player* creature, uint32_t new_level)
     {
         // load info
-        NerfHerderCreatureInfo *creatureInfo = creature->CustomData.GetDefault<NerfHerderCreatureInfo>("NerfHerderCreatureInfo");
+        NerfHerderCreatureInfo *creatureInfo = NerfHerderHelper::GetInfo(creature);
 
         // if we don't need to make a change, bail
         if (creatureInfo->new_level == new_level) return;
@@ -833,7 +890,7 @@ public:
                 }
 
                 // if lowest lvl teammate is more than 5 levels below you...
-                if (lowestLevel < (creature->GetLevel() - 5))
+                if (lowestLevel < static_cast<uint32>(creature->GetLevel() - 5)) // same result as before (the old mixed compare did this conversion implicitly)
                 {
                     NerfHerderHelper::UpdatePlayerParty(creature, lowestLevel);
                 }
@@ -863,6 +920,9 @@ public:
 
         // if not battleground, bail
         if (!player->GetMap()->IsBattlegroundOrArena()) return;
+
+        // arenas are winner-take-all: no per-kill rewards (a win pays NerfHerder.Arena.Unrated.Win.APReward)
+        if (player->GetMap()->IsBattleArena()) return;
 
         if (NerfHerder_Battleground_PerKill_GoldReward)
         {
@@ -912,13 +972,15 @@ public:
         // catch errors
         if (player->GetMap()->IsDungeon() || player->GetMap()->IsRaid() || player->GetMap()->IsBattlegroundOrArena()) return;
 
+        // only creatures give world honor (a null here used to crash the server when a player died: the old test was "killed ||" instead of "killed &&")
+        if (!killed) return;
+
         if (player->IsAlive() && !player->HasAura(SPELL_AURA_PLAYER_INACTIVE))
         {
-            if (killed || !killed->HasAuraType(SPELL_AURA_NO_PVP_CREDIT))
+            if (!killed->HasAuraType(SPELL_AURA_NO_PVP_CREDIT))
             {
-                if ((NerfHerder_Honor_Enabled && killed->ToCreature()->IsPvP()))
+                if ((NerfHerder_Honor_Enabled && killed->IsPvP()))
                 {
-                    std::ostringstream ss;
                     int honor = -1; //Honor is added as an int
                     float honor_f = (float)honor; //Convert honor to float for calculations
                     player->UpdateHonorFields();
@@ -993,17 +1055,8 @@ public:
                                 uint32_t currentmoney = player->GetMoney();
                                 uint32_t givenmoney = (v_level * NerfHerder_Honor_PlunderAmountPerLevel); // the creature's level in silver
 
-                                // Seed the random number generator
-                                std::random_device rd;
-                                std::mt19937 gen(rd());
-
-                                // Define the range for random percentage (±20%)
-                                double minPercentage = 0.8; // 80%
-                                double maxPercentage = 1.2; // 120%
-
-                                // Generate a random percentage
-                                std::uniform_real_distribution<double> dis(minPercentage, maxPercentage);
-                                double randomPercentage = dis(gen);
+                                // random +-20% (the core's shared generator)
+                                double randomPercentage = frand(0.8f, 1.2f);
 
                                 // Apply the random percentage to modify givenmoney
                                 uint32_t modifiedmoney = static_cast<uint32_t>(givenmoney * randomPercentage);
@@ -1026,7 +1079,7 @@ public:
         }
     }
 
-    static uint32 NerfIncomingHeals(Unit* patient, Unit* healer, uint32 amount, uint32 spellID = 0)
+    static uint32 NerfIncomingHeals(Unit* patient, Unit* /*healer*/, uint32 amount, uint32 /*spellID*/ = 0)
     {
         float famount = static_cast<float>(amount);
 
@@ -1044,9 +1097,10 @@ public:
         if (NerfHerder_RaidFixes_Enabled)
         {
             // enact custom healing multipliers
-            for (const auto& entry : NerfHerderHelper::raidHealMultiMobsMap)
+            for (const auto* entryp : NerfHerderHelper::ForMap(NerfHerderHelper::raidHealMultiMobsByMap, patient->GetMapId()))
             {
-                if (patient->GetMapId() == entry.map_id && patient->GetEntry() == entry.creature_id)
+                const auto& entry = *entryp;
+                if (patient->GetEntry() == entry.creature_id)
                 {
                     famount = famount * entry.multi;
                 }
@@ -1101,18 +1155,20 @@ public:
         if (NerfHerder_RaidFixes_Enabled)
         {
             // enact custom damage multipliers
-            for (const auto& entry : NerfHerderHelper::raidDmgMultiMobsMap)
+            for (const auto* entryp : NerfHerderHelper::ForMap(NerfHerderHelper::raidDmgMultiMobsByMap, victim->GetMapId()))
             {
-                if (victim->GetMapId() == entry.map_id && attacker->GetEntry() == entry.creature_id)
+                const auto& entry = *entryp;
+                if (attacker->GetEntry() == entry.creature_id)
                 {
                     fdamage = fdamage * entry.multi;
                 }
             }
 
             // enact custom spell damage multipliers
-            for (const auto& entry : NerfHerderHelper::raidDmgMultiSpellsMap)
+            for (const auto* entryp : NerfHerderHelper::ForMap(NerfHerderHelper::raidDmgMultiSpellsByMap, victim->GetMapId()))
             {
-                if (victim->GetMapId() == entry.map_id && (attacker->GetEntry() == entry.creature_id || !entry.creature_id) && spellID == entry.spell_id)
+                const auto& entry = *entryp;
+                if ((attacker->GetEntry() == entry.creature_id || !entry.creature_id) && spellID == entry.spell_id)
                 {
                     fdamage = fdamage * entry.multi;
                 }
@@ -1495,7 +1551,7 @@ std::vector<raidDisallowedAurasData> NerfHerderHelper::raidDisallowedAurasMap =
     //{564, 40251}, // black temple, gorefiend, shadow of death
     {568, 42479}, // zulaman, protective ward (trash mobs cast this)
     {580, 46021}, // sunwell, spectral realm (kalageos)
-    {580, 44806}, // sunwell, crazed rage (kalageos)
+    //{580, 44806}, // sunwell, crazed rage (kalageos)
     {580, 45150}, // sunwell, meteor slash (brutallus)
     {580, 46394}, // sunwell, burn (brutallus)
     {580, 26662}, // sunwell, berserk (brutallus)
@@ -1503,6 +1559,9 @@ std::vector<raidDisallowedAurasData> NerfHerderHelper::raidDisallowedAurasMap =
     {580, 45399}, // sunwell, demonic vapor periodic (felmyst)
     //{580, 45717}, // sunwell, fog of corruption charm 1 (felmyst) <-- dispelling killed player
     //{580, 45726}, // sunwell, fog of corruption charm 2 (felmyst)
+    {580, 45342}, // sunwell, conflagration (eredar twins)
+    {580, 45996}, // sunwell, darkness (muru)
+    {580, 46161}, // sunwell, void blast (void sentinel)
 
     // note that outland (all zones) have map_id 530
     {530, 32960}, // hellfire peninsula, doom lord kazzak mark of kazzak
@@ -1528,7 +1587,12 @@ std::vector<raidDisallowedMobsData> NerfHerderHelper::raidDisallowedMobsMap =
     {534, 17906}, // hyjal summit, gargoyles (horde camp)
     {534, 17907}, // hyjal summit, frost wyrms (horde camp)
     {580, 25268}, // sunwell, unyeilding dead (felmyst)
-    {580, 25851}, // sunwell, volatile feind
+    {580, 25851}, // sunwell, volatile fiend
+    //{580, 25214}, // sunwell, shadow image (eredar twins)
+    {580, 25744}, // sunwell, dark fiend (muru)
+    {580, 25824}, // sunwell, void spawn (muru)
+
+
 };
 
 // mobs that will be bled in dungeon or raid
@@ -1548,8 +1612,12 @@ std::vector<raidBleedingMobsData> NerfHerderHelper::raidBleedingMobsMap =
     And I have all healing turned off on these NPCs anyway!
     */
     {564, 22997, 100, 0, 5}, // black temple, flame of azinoth (illidan adds)
-    //{580, 24882, 100, 0, 0.5}, // sunwell, brutallus (after 2 minutes he will lose 60%)
-    {580, 25038, 100, 0, 0.5}, // sunwell, felmyst (the necessary nerfs make this a lame encounter)
+    {580, 24882, 100, 50, 10}, // sunwell, brutallus (after 2 minutes he will lose 60%)
+    //{580, 25038, 100, 0, 0.5}, // sunwell, felmyst
+    {580, 25798, 100, 0, 5}, // shadowsword berserker (muru fight)
+    {580, 25799, 100, 0, 5}, // shadowsword mage (muru fight)
+    {580, 25772, 100, 0, 5}, // void sentinel (muru fight)
+
 };
 
 // mobs that cannot heal at all
@@ -1600,7 +1668,9 @@ std::vector<raidDmgMultiMobsData> NerfHerderHelper::raidDmgMultiMobsMap =
     //{550, 19622, 0.5}, // tempest keep, kaelthas sunstrider
     {564, 22917, 0.8}, // black temple, illidan
     {564, 22997, 0.1}, // black temple, flame of azzinoth
-    {580, 24882, 0.9}, // sunwell, brutallus
+    {580, 24882, 0.8}, // sunwell, brutallus
+    //{580, 25166, 0.5}, // sunwell, eredar twin red
+    //{580, 25165, 0.5}, // sunwell, eredar twin purple
 };
 
 // damage multiplier for specific spells
@@ -1673,13 +1743,83 @@ std::vector<raidDmgMultiSpellsData> NerfHerderHelper::raidDmgMultiSpellsMap =
     {534, 17968, 31984, 0}, // hyjal summit, archimonde, finger of death
     {534, 17968, 32111, 0}, // hyjal summit, archimonde, finger of death
     {534, 17968, 39369, 0}, // hyjal summit, archimonde, finger of death
+    {580, 0, 45235, 0}, // sunwell, twins, blaze
+    {580, 0, 45246, 0}, // sunwell, twins, blaze
+    {580, 0, 45348, 0.2}, // sunwell, twins, flame touched
+    //{580, 0, 45347, 0}, // sunwell, twins, dark touched (this effects healing, so no purpose)
+    {580, 0, 45342, 0}, // sunwell, twins, conflagration
+    {580, 0, 46768, 0}, // sunwell, twins, conflagration
+    {580, 0, 45996, 0}, // sunwell, muru, darkness
+    {580, 0, 46161, 0}, // sunwell, void sentinel, void blast
+    {580, 0, 45944, 0}, // sunwell, entropius, dark fiend
+    {580, 0, 46238, 0}, // sunwell, entropius, singularity (still shakes you around tho)
+    {580, 25840, 46285, 0.5}, // sunwell, entropius, negative energy
+    {580, 0, 46264, 0.5}, // sunwell, entropius, void black hole
     {530, 17711, 28167, 0.3}, // shadowmoon valley, doomwalker, chain lightning
 };
+
+NerfHerderHelper::MapIndex<raidDisallowedAurasData> NerfHerderHelper::raidDisallowedAurasByMap;
+NerfHerderHelper::MapIndex<raidDisallowedMobsData> NerfHerderHelper::raidDisallowedMobsByMap;
+NerfHerderHelper::MapIndex<raidBleedingMobsData> NerfHerderHelper::raidBleedingMobsByMap;
+NerfHerderHelper::MapIndex<raidHealMultiMobsData> NerfHerderHelper::raidHealMultiMobsByMap;
+NerfHerderHelper::MapIndex<raidDmgMultiMobsData> NerfHerderHelper::raidDmgMultiMobsByMap;
+NerfHerderHelper::MapIndex<raidDmgMultiSpellsData> NerfHerderHelper::raidDmgMultiSpellsByMap;
+
+void NerfHerderHelper::BuildRaidIndex()
+{
+    raidDisallowedAurasByMap = BuildMapIndex(raidDisallowedAurasMap);
+    raidDisallowedMobsByMap = BuildMapIndex(raidDisallowedMobsMap);
+    raidBleedingMobsByMap = BuildMapIndex(raidBleedingMobsMap);
+    raidHealMultiMobsByMap = BuildMapIndex(raidHealMultiMobsMap);
+    raidDmgMultiMobsByMap = BuildMapIndex(raidDmgMultiMobsMap);
+    raidDmgMultiSpellsByMap = BuildMapIndex(raidDmgMultiSpellsMap);
+}
 
 class NerfHerderUnit : public UnitScript
 {
 public:
     NerfHerderUnit() : UnitScript("NerfHerderUnit") {}
+
+    // CROWD CONTROL in battlegrounds and arenas: a stun, fear, disorient (polymorph, sap ...), root, silence, disarm, pacify or charm that has JUST been applied lasts
+    // only NerfHerder.CC.*DurationRate of its normal time (never below NerfHerder.CC.MinDurationMs, never longer than before). Same technique as mod-autobalance
+    // (UnitScript::OnAuraApply, then Aura::SetMaxDuration / SetDuration); diminishing returns have already been applied to the duration by then.
+    void OnAuraApply(Unit* unit, Aura* aura) override
+    {
+        if (!NerfHerder_Enabled || !NerfHerder_CC_Enabled || !unit || !aura)
+            return;
+
+        Map* map = unit->GetMap();
+        if (!map || !map->IsBattlegroundOrArena())
+            return;
+
+        // only a fresh application with a real duration (refreshes and permanent auras are left alone)
+        int32 const maxDuration = aura->GetMaxDuration();
+        if (maxDuration <= 0 || aura->GetDuration() != maxDuration)
+            return;
+
+        // a crowd control effect the caster put on SOMEONE ELSE
+        Unit* caster = aura->GetCaster();
+        if (!caster || caster == unit)
+            return;
+        if (!(aura->HasEffectType(SPELL_AURA_MOD_STUN) || aura->HasEffectType(SPELL_AURA_MOD_FEAR) || aura->HasEffectType(SPELL_AURA_MOD_CONFUSE) ||
+              aura->HasEffectType(SPELL_AURA_MOD_ROOT) || aura->HasEffectType(SPELL_AURA_MOD_SILENCE) || aura->HasEffectType(SPELL_AURA_MOD_DISARM) ||
+              aura->HasEffectType(SPELL_AURA_MOD_PACIFY) || aura->HasEffectType(SPELL_AURA_MOD_CHARM) || aura->HasEffectType(SPELL_AURA_MOD_POSSESS)))
+            return;
+
+        float const rate = map->IsBattleArena() ? NerfHerder_CC_Arena_DurationRate : NerfHerder_CC_Battleground_DurationRate;
+        if (rate >= 1.0f)
+            return;
+
+        int32 newDuration = static_cast<int32>(static_cast<float>(maxDuration) * (rate > 0.0f ? rate : 0.0f));
+        int32 const floorMs = static_cast<int32>(NerfHerder_CC_MinDurationMs);
+        if (newDuration < floorMs)
+            newDuration = floorMs;
+        if (newDuration >= maxDuration)
+            return;
+
+        aura->SetMaxDuration(newDuration);
+        aura->SetDuration(newDuration);
+    }
 
     void ModifyPeriodicDamageAurasTick(Unit* victim, Unit* attacker, uint32& damage, SpellInfo const* spellInfo)
     {
@@ -1731,13 +1871,26 @@ public:
         damage = static_cast<int32>(udamage);
     }
 
-    void OnUnitDeath(Unit* unit, Unit* /*killer*/)
+    void OnUnitDeath(Unit* unit, Unit* killer)
     {
         // catch errors
         if (!NerfHerder_Enabled) return;
+        if (!unit || !killer) return;
 
         // save some overhead by not running this in dungeons or raids
         if (unit->GetMap()->IsDungeon() || unit->GetMap()->IsRaid()) return;
+
+        // Who gets the credit: the killer and their group (owner decision 2026-11-27; it used to be everybody nearby).
+        // The killer may be the player, a pet / charmed unit of the player, or an npcbot (or bot pet) of the player.
+        Player* killerPlayer = killer->GetCharmerOrOwnerPlayerOrPlayerItself();
+        if (!killerPlayer && killer->IsNPCBotOrPet())
+        {
+            if (Creature* botKiller = killer->ToCreature())
+                killerPlayer = botKiller->GetBotOwner();
+        }
+        // CRASH FIX 2026-11-27: a free / wandering bot (or its pet) has no owner, and NpcBots then stores the BOT ITSELF cast to Player* as its "owner"
+        // (bot_ai.cpp: master = reinterpret_cast<Player*>(me)). Calling GetGroup() on it read garbage. Only a real player counts.
+        if (!killerPlayer || killerPlayer->GetTypeId() != TYPEID_PLAYER) return;
 
         // Get the unit's team/faction when it was alive
         TeamId killedTeam = TEAM_NEUTRAL;
@@ -1746,26 +1899,28 @@ public:
             killedTeam = killedPlayer->GetTeamId();
         }
 
-        // get all players in map...
-        Map::PlayerList const& players = unit->GetMap()->GetPlayers();
-        for (auto const& i : players)
+        auto reward = [&](Player* player)
         {
-            if (Player* player = i.GetSource())
-            {
-                // if player is alive...
-                if (player->IsAlive())
-                {
-                    // check if player is within reward distance
-                    if (player->IsAtGroupRewardDistance(unit) && player->GetTeamId() != killedTeam)
-                    {
-                        // battleground logic
-                        NerfHerderHelper::PvPBattlegroundOnKill(player);
+            // alive, within reward distance of the kill, and of the other faction
+            if (!player->IsAlive() || !player->IsAtGroupRewardDistance(unit) || player->GetTeamId() == killedTeam)
+                return;
 
-                        // world logic
-                        NerfHerderHelper::PvPWorldOnKill(player, unit->ToCreature());
-                    }
-                }
-            }
+            // battleground logic
+            NerfHerderHelper::PvPBattlegroundOnKill(player);
+
+            // world logic (only for creatures: unit->ToCreature() is null when a player died)
+            NerfHerderHelper::PvPWorldOnKill(player, unit->ToCreature());
+        };
+
+        if (Group* group = killerPlayer->GetGroup())
+        {
+            for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+                if (Player* member = itr->GetSource())
+                    reward(member);
+        }
+        else
+        {
+            reward(killerPlayer);
         }
     }
 };
@@ -1801,18 +1956,20 @@ public:
         if (NerfHerder_RaidFixes_Enabled)
         {
             // find and remove disallowed auras
-            for (const auto& entry : NerfHerderHelper::raidDisallowedAurasMap)
+            for (const auto* entryp : NerfHerderHelper::ForMap(NerfHerderHelper::raidDisallowedAurasByMap, creature->GetMapId()))
             {
-                if (creature->GetMapId() == entry.map_id && creature->HasAura(entry.aura_id))
+                const auto& entry = *entryp;
+                if (creature->HasAura(entry.aura_id))
                 {
                     creature->RemoveAura(entry.aura_id);
                 }
             }
 
             // find and remove disallowed mobs
-            for (const auto& entry : NerfHerderHelper::NerfHerderHelper::raidDisallowedMobsMap)
+            for (const auto* entryp : NerfHerderHelper::ForMap(NerfHerderHelper::raidDisallowedMobsByMap, creature->GetMapId()))
             {
-                if (creature->GetMapId() == entry.map_id && creature->GetEntry() == entry.creature_id)
+                const auto& entry = *entryp;
+                if (creature->GetEntry() == entry.creature_id)
                 {
                     if (creature->IsInCombat())
                         creature->setDeathState(DeathState::JustDied);
@@ -1822,9 +1979,10 @@ public:
             // find and bleed bleedable mobs
             uint32 current_health_percentage = 100;
             uint32 bleed_amount = 0;
-            for (const auto& entry : NerfHerderHelper::raidBleedingMobsMap)
+            for (const auto* entryp : NerfHerderHelper::ForMap(NerfHerderHelper::raidBleedingMobsByMap, creature->GetMapId()))
             {
-                if (creature->GetMapId() == entry.map_id && creature->GetEntry() == entry.creature_id)
+                const auto& entry = *entryp;
+                if (creature->GetEntry() == entry.creature_id)
                 {
                     if (creature->IsInCombat())
                     {
@@ -2017,9 +2175,10 @@ public:
         if (NerfHerder_RaidFixes_Enabled)
         {
             // find and remove disallowed auras
-            for (const auto& entry : NerfHerderHelper::raidDisallowedAurasMap)
+            for (const auto* entryp : NerfHerderHelper::ForMap(NerfHerderHelper::raidDisallowedAurasByMap, player->GetMapId()))
             {
-                if (player->GetMapId() == entry.map_id && player->HasAura(entry.aura_id))
+                const auto& entry = *entryp;
+                if (player->HasAura(entry.aura_id))
                 {
                     player->RemoveAura(entry.aura_id);
                 }
@@ -2050,6 +2209,36 @@ public:
     void OnBattlegroundEndReward(Battleground* bg, Player* player, TeamId winnerTeamId)
     {
         if (!NerfHerder_Enabled) return;
+
+        // unrated arena games: extra arena points (independent of the battleground settings below)
+        if (NerfHerder_Arena_Unrated_Enabled && bg->isArena() && !bg->isRated())
+        {
+            // ignore games that ended almost immediately (e.g. the other side never showed up)
+            bool const long_enough = bg->GetStartTime() >= uint32_t(bg->GetStartDelayTime()) + NerfHerder_Arena_Unrated_MinDuration * 1000;
+            if (long_enough && winnerTeamId != TEAM_NEUTRAL)
+            {
+                // arena teams are assigned per match (they can differ from the player's faction)
+                if (player->GetBgTeamId() == winnerTeamId)
+                {
+                    if (NerfHerder_Arena_Unrated_Win_APReward)
+                        NerfHerderHelper::GrantRewardArena(player, NerfHerder_Arena_Unrated_Win_APReward, 1);
+                }
+                else
+                {
+                    if (NerfHerder_Arena_Unrated_Lose_APReward)
+                        NerfHerderHelper::GrantRewardArena(player, NerfHerder_Arena_Unrated_Lose_APReward, 1);
+
+                    // losing costs arena points
+                    if (NerfHerder_Arena_Unrated_Lose_APCost)
+                        NerfHerderHelper::TakeArenaPoints(player, NerfHerder_Arena_Unrated_Lose_APCost, 1);
+                }
+            }
+        }
+
+        // arenas are paid by the arena settings above only (otherwise a win would also collect the battleground
+        // win rewards below, e.g. NerfHerder.Battleground.Win.APReward on top of the arena points)
+        if (bg->isArena()) return;
+
         if (!NerfHerder_Battleground_Enabled) return;
 
         // if not battleground, bail
@@ -2159,6 +2348,7 @@ public:
 
 void AddNerfHerderScripts()
 {
+    NerfHerderHelper::BuildRaidIndex(); // before any script runs
     new NerfHerderConfig();
     new NerfHerderHelper();
     new NerfHerderCreature();

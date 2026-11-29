@@ -132,6 +132,51 @@ NerfHerder.Battleground.PerKill.GoldReward = 0
 NerfHerder.Battleground.PerKill.XPReward = 0
 
 #################################################
+# ARENAS (UNRATED ONLY)
+#################################################
+
+# Extra arena points for UNRATED (skirmish) arena games. Rated games are never affected.
+# Unrated games have no rating or points of their own, so this is the only arena point income from them.
+# Pairs with the NpcBot arena bots, which fill/oppose unrated queues.
+#
+# NOTE: arenas (rated and unrated) are NOT paid by the NerfHerder.Battleground.* rewards above (win/lose AND per-kill);
+# those apply to battlegrounds only. Arenas are winner-take-all. Rated games get no NerfHerder reward at all.
+NerfHerder.Arena.Unrated.Enabled = 1
+
+# games shorter than this many seconds (counted from the gates opening) pay nothing, so an
+# opposing side that never showed up cannot be farmed
+NerfHerder.Arena.Unrated.MinDuration = 30
+
+# arena points for winning an unrated game (0=off)
+NerfHerder.Arena.Unrated.Win.APReward = 100
+
+# arena points for losing an unrated game (0=off)
+NerfHerder.Arena.Unrated.Lose.APReward = 0
+
+# arena points TAKEN for losing an unrated game (0=off). A player never goes below 0 points, so at most what they have is taken.
+# Together with the win reward above, a win and a loss cancel each other out at 100/100.
+NerfHerder.Arena.Unrated.Lose.APCost = 100
+
+#################################################
+# CROWD CONTROL IN BATTLEGROUNDS AND ARENAS
+#################################################
+
+# shorten crowd control that is applied in battlegrounds and arenas (stuns, fears, disorients such as polymorph / sap, roots, silences, disarms,
+# pacify, charm). Players, bots and pets alike. Applied when the aura is created, after diminishing returns; refreshes and permanent auras are left alone.
+# 0 = off
+NerfHerder.CC.Enabled = 1
+
+# fraction of the normal duration: 0.5 = half as long, 1 = no change. The two below default to this value.
+NerfHerder.CC.DurationRate = 0.5
+
+# optional separate rates (leave them out to use DurationRate)
+# NerfHerder.CC.Arena.DurationRate = 0.5
+# NerfHerder.CC.Battleground.DurationRate = 0.5
+
+# a shortened crowd control never lasts less than this many milliseconds
+NerfHerder.CC.MinDurationMs = 1000
+
+#################################################
 # RAIDS
 #################################################
 

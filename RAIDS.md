@@ -6,7 +6,7 @@ I'm playing w/ [AutoBalance](https://github.com/azerothcore/mod-AutoBalance), [N
 
 I've been working my way thru the game tuning raid bosses as I go.  The goal is to nerf boss abilities just enough to keep them challenging.  If you think I've nerfed something too hard, or missed something, open a ticket and let me know.
 
-**This is a work in progress and reflects the content I've been working thru on my own server.**
+**This is a work in progress and reflects the content I've been working thru on my own server.**  Usually, I find I have to tune progressively into the final raids.
 
 - Vanilla - 100% complete
 - TBC - 90% complete (only Zul'Aman left untuned)
@@ -103,7 +103,7 @@ This raid/quest is [bugged](https://github.com/chromiecraft/chromiecraft/issues/
 
 ### Karazhan
 
-- Nightbane
+- Nightbane <-- need to audit this one
     - Damage reduced 30%
 
 - Netherspite
@@ -134,7 +134,7 @@ This raid/quest is [bugged](https://github.com/chromiecraft/chromiecraft/issues/
 - Al'ar
     - Ember of Al'ar (adds) removed
     - Flame Quills reduced 100%
-    - Bleeds down to 50% health
+    - Health reduced 50% (you just killed him!)
 
 - Void Reaver
     - Saw Blade reduced 50% (from Crystalcore Mechanic adds)
@@ -163,21 +163,21 @@ This raid/quest is [bugged](https://github.com/chromiecraft/chromiecraft/issues/
 ### Black Temple
 
 - Shade of Akama
-    - Wing Clip removed (from adds)
+    - Wing Clip removed
 
 - Reliquary of the Lost
-    - Auras removed (buggy, so it pulses)
+    - Auras removed (not perfect, so it pulses)
 
 - Teron Gorefiend
     - Shadowy Constructs removed
 
 - Illidari Council
     - Healing disabled
-    - Lady Malande bleeds (bug report in code comments)
+    - Lady Malande bleeds (she is buggy! comments in code)
 
 - Illidan
     - Physical damage reduced 20%
-    - Magic damage reduced 60% (all AOEs)
+    - AOE damage reduced 60%
     - Flames of Azzinoth are short lived and do less damage
     - Parasitic Shadowfiends removed (adds)
     - Shadow Demons removed (adds)
@@ -202,28 +202,46 @@ This raid/quest is [bugged](https://github.com/chromiecraft/chromiecraft/issues/
 - Trash Mobs
     - Protective Ward removed
 
+NOT DONE YET
+
 ### Sunwell Plateau
 
 - Kalecgos (Sathrovarr the Corruptor)
     - Players no longer enter Spectral Realm
-    - Kalec does not take nor deal damage (cannot die)
-    - Sathrovarr the Corruptor's health will match Kalecgos at all times
-    - Crazed Rage removed
+    - Sathrovarr the Corruptor's health is synced w/ Kalecgos
 
 - Brutallus
     - Burn removed
     - Meteor Slash removed
-    - Physical damage reduced 10%
+    - Physical damage reduced 20%
+    - Health reduced 50% (he just fought a battle!)
     - Enrage removed
 
 - Felmyst
-    - Air Phase neutralized (bots unable to cope)
-        - Demonic Vapor removed
-        - Unyeilding Dead removed
-    - She bleeds slightly
+    - Demonic Vapor does nothing
+    - Unyeilding Dead (adds) removed
 
-- Volatile Feind (trash)
+- Volatile Fiend (trash)
     - Removed
+
+- Eredar Twins
+    - Conflagration does no damage
+    - Flame Touched reduced 80%
+    - Blaze does no damage
+
+- M'uru -- bugged, doesn't progress after he's dead?
+    - Darkness does no damage (but still limits healing)
+    - Shadowswords (adds) bleed slowly (to help you clear them)
+    - Void Sentinels (adds) bleed slowly (to help you clear them)
+    - Void Blast removed (too powerful)
+    - Void Spawn (adds) removed
+    - Dark Fiend (adds) removed
+    - Negative Energy reduced 50%
+    - Black Hole does no damage
+
+NOT DONE YET
+
+- Kil'jaeden
 
 ### World Bosses
 
