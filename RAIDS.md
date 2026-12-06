@@ -9,7 +9,7 @@ I've been working my way thru the game tuning raid bosses as I go.  The goal is 
 **This is a work in progress and reflects the content I've been working thru on my own server.**  Usually, I find I have to tune progressively into the final raids.
 
 - Vanilla - 100% complete
-- TBC - 90% complete (only Zul'Aman left untuned)
+- TBC - 97% complete (only Zul'Aman left untuned)
 - WOTLK - 0% complete
 
 ## Vanilla
@@ -229,7 +229,7 @@ NOT DONE YET
     - Flame Touched reduced 80%
     - Blaze does no damage
 
-- M'uru -- bugged, doesn't progress after he's dead?
+- M'uru
     - Darkness does no damage (but still limits healing)
     - Shadowswords (adds) bleed slowly (to help you clear them)
     - Void Sentinels (adds) bleed slowly (to help you clear them)
@@ -239,9 +239,11 @@ NOT DONE YET
     - Negative Energy reduced 50%
     - Black Hole does no damage
 
-NOT DONE YET
-
 - Kil'jaeden
+    - Armageddon damage reduced 20%
+    - Shadow Spike damage reduced 30%, and its -50% healing taken debuff removed
+    - Darkness of a Thousand Souls damage reduced 50%
+    - Sinister Reflections and Shield Orbs bleed slowly (to help you clear them)
 
 ### World Bosses
 

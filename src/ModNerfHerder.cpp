@@ -10,15 +10,25 @@
 #include "Unit.h"
 #include "Pet.h"
 #include "Chat.h"
+#include "SpellAuraEffects.h"
 #include "Spell.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "GameTime.h"
 #include "Random.h"
+#include "Log.h"
 #include <unordered_map>
 #include <ctime>
 #include <random>
 #include <chrono>
+
+// NpcBots test that also compiles on a core WITHOUT NpcBots: the virtual Object::IsNPCBotOrPet() only exists in the NpcBots fork; where it is missing this is always false.
+namespace
+{
+    template <typename U> auto NhIsBotUnit(U* u, int) -> decltype(u->IsNPCBotOrPet()) { return u->IsNPCBotOrPet(); }
+    template <typename U> bool NhIsBotUnit(U*, long) { return false; }
+}
 
 uint32_t NerfHerder_Enabled = 0;
 uint32_t NerfHerder_PlayerLevelEnabled = 0;
@@ -184,6 +194,7 @@ public:
     uint64_t last_minute = 0; // for tracking timestamps
 
     uint32_t original_level = 0;
+    uint32_t forced_party_level = 0; // .nerf party <level>: test switch, the party nerf acts as if the lowest party member had this level (0 = off)
     uint32_t original_health = 0;
     uint32_t original_armor = 0;
 
@@ -718,8 +729,8 @@ public:
         if (!creature) return;
         if (creature->IsPlayer() || creature->IsPet()) return;
 
-        // DO NOT RUN ON NPC BOTS (COMMENT OUT IF NOT USING NPCBOTS!)
-        if (creature->IsNPCBotOrPet()) return;
+        // DO NOT RUN ON NPC BOTS (no-op on a core without NpcBots)
+        if (NhIsBotUnit(creature, 0)) return;
 
         // do not run in instances
         if (creature->GetMap()->IsDungeon() || creature->GetMap()->IsRaid() || creature->GetMap()->IsBattlegroundOrArena()) return;
@@ -805,6 +816,10 @@ public:
         // if not a modified creature, bail...
         //if (!creatureInfo->is_altered) return;
 
+        // tell the player (chat only)
+        if (creature->GetSession())
+            ChatHandler(creature->GetSession()).SendSysMessage("NerfHerder: party nerf OFF.");
+
         // nerf auras
         uint32_t HpAura = 89501;
         uint32_t DamageDoneTakenAura = 89502;
@@ -831,13 +846,20 @@ public:
         // load info
         NerfHerderCreatureInfo *creatureInfo = NerfHerderHelper::GetInfo(creature);
 
-        // if we don't need to make a change, bail
-        if (creatureInfo->new_level == new_level) return;
+        // if we don't need to make a change, bail -- but only while the auras are really still on the player: a zone / instance change (or anything else
+        // that drops them) must not leave the nerf missing just because we remember having applied it
+        if (creatureInfo->new_level == new_level &&
+            creature->HasAura(89501) && creature->HasAura(89502) && creature->HasAura(89505) && creature->HasAura(89506) && creature->HasAura(89507))
+            return;
 
         // calc nerf value
         //int32_t negative_multiplier_hp = NerfHerderHelper::GetNerfValueHP(creature->GetMaxHealth());
         int32_t negative_multiplier = NerfHerderHelper::GetNerfValue(creature->GetLevel(), new_level);
         int32_t positive_multiplier = -1 * negative_multiplier;
+
+        // tell the player (chat only)
+        if (creature->GetSession())
+            ChatHandler(creature->GetSession()).PSendSysMessage("NerfHerder: party nerf ON ({}%, lowest party level {}).", negative_multiplier, new_level);
 
         // nerf auras
         uint32_t HpAura = 89501;
@@ -855,6 +877,29 @@ public:
         creature->CastCustomSpell(creature, HealingAura, &negative_multiplier, NULL, NULL, true, NULL, NULL, creature->GetGUID());
         creature->CastCustomSpell(creature, PhysicalDamageTakenAura, &positive_multiplier, NULL, NULL, true, NULL, NULL, creature->GetGUID());
 
+        // NOTE (2026-12-05, owner testing): the casts above hand the nerf values to the game as spell values (CastCustomSpell), and that is how this module
+        // has always applied them. On the PLAYER party nerf the auras came out on the player, but with an amount of 0 on every effect (even effect 1 of
+        // 89502, whose own spell data says +100): they were present and did nothing; max health and damage did not change. Seen with `.nerf auras` /
+        // a temporary read-back of aura->GetEffect(i)->GetAmount(). Setting each effect's amount directly after the cast (ChangeAmount, which also
+        // recalculates the stat the aura modifies) made the party nerf work, with a real friend and with `.nerf party <level>`.
+        // WHY the amounts were 0 is NOT known: nothing in the core's amount code (SpellEffectInfo::CalcValue, AuraEffect::CalculateAmount) or in the modules
+        // zeroes them. Where the same cast style still works, it was left alone: the creature world nerf (UpdateCreatureWorld; a town guard showed its
+        // damage / absorb / healing auras with values; its health aura is 0 on purpose, GetNerfValueHP) and the Savage Roar buff (89508, reads 30 in cat form).
+        // If the party nerf ever reads 0 again, check `.nerf auras` first. Effect 1 of the damage spell keeps its own value from the spell data.
+        auto setAmount = [creature](uint32_t id, uint8 effIndex, int32_t value)
+        {
+            if (Aura* aura = creature->GetAura(id))
+                if (aura->HasEffect(effIndex))
+                    aura->GetEffect(effIndex)->ChangeAmount(value);
+        };
+        setAmount(HpAura, 0, negative_multiplier);
+        if (SpellInfo const* dmgInfo = sSpellMgr->GetSpellInfo(DamageDoneTakenAura))
+            setAmount(DamageDoneTakenAura, 0, dmgInfo->Effects[0].CalcValue(creature));
+        setAmount(DamageDoneTakenAura, 1, negative_multiplier);
+        setAmount(AbsorbAura, 0, negative_multiplier);
+        setAmount(HealingAura, 0, negative_multiplier);
+        setAmount(PhysicalDamageTakenAura, 0, positive_multiplier);
+
         // prob need to amend player pet too??
 
         // amend logs
@@ -871,6 +916,16 @@ public:
         // catch errors
         if (!creature) return;
         if (creature->isDead()) return;
+
+        // test switch (.nerf party <level>): act as if the lowest party member had that level, group or not
+        if (uint32_t const forced = NerfHerderHelper::GetInfo(creature)->forced_party_level)
+        {
+            if (forced < creature->GetLevel())
+                NerfHerderHelper::UpdatePlayerParty(creature, forced);
+            else
+                NerfHerderHelper::ResetPlayerParty(creature);
+            return;
+        }
 
         // if in a group (and not in a battleground)...
         if (Group* group = creature->GetGroup())
@@ -1137,7 +1192,7 @@ public:
                 // We don't want ourselves to be nerfed in heroic instances!
 
                 // CHANGE CONDITION IF NOT USING NPCBOTS!!
-                if (attacker->IsPlayer() || attacker->IsNPCBotOrPet())
+                if (attacker->IsPlayer() || NhIsBotUnit(attacker, 0))
                     isPlayerOrBotControlled = true;
 
                 if (attacker->IsPet() && attacker->GetOwner())
@@ -1564,6 +1619,7 @@ std::vector<raidDisallowedAurasData> NerfHerderHelper::raidDisallowedAurasMap =
     {580, 45342}, // sunwell, conflagration (eredar twins)
     {580, 45996}, // sunwell, darkness (muru)
     {580, 46161}, // sunwell, void blast (void sentinel)
+    {580, 45885}, // sunwell, shadow spike (kil'jaeden): removes the -50% healing taken debuff that stacks when players bunch up (the damage is instant and is not affected)
 
     // note that outland (all zones) have map_id 530
     {530, 32960}, // hellfire peninsula, doom lord kazzak mark of kazzak
@@ -1619,6 +1675,8 @@ std::vector<raidBleedingMobsData> NerfHerderHelper::raidBleedingMobsMap =
     {580, 25798, 100, 0, 5}, // shadowsword berserker (muru fight)
     {580, 25799, 100, 0, 5}, // shadowsword mage (muru fight)
     {580, 25772, 100, 0, 5}, // void sentinel (muru fight)
+    {580, 25708, 100, 0, 15}, // sunwell, sinister reflection (kil'jaeden): copies of the players, they bleed out in about 7 seconds
+    {580, 25502, 100, 0, 15}, // sunwell, shield orb (kil'jaeden): bleeds out in about 7 seconds
 
 };
 
@@ -1757,6 +1815,9 @@ std::vector<raidDmgMultiSpellsData> NerfHerderHelper::raidDmgMultiSpellsMap =
     {580, 0, 46238, 0}, // sunwell, entropius, singularity (still shakes you around tho)
     {580, 25840, 46285, 0.5}, // sunwell, entropius, negative energy
     {580, 0, 46264, 0.5}, // sunwell, entropius, void black hole
+    {580, 0, 45915, 0.8}, // sunwell, kil'jaeden, armageddon (10000 per impact, 9 yd)
+    {580, 0, 45885, 0.7}, // sunwell, kil'jaeden, shadow spike (8 yd)
+    {580, 0, 45657, 0.5}, // sunwell, kil'jaeden, darkness of a thousand souls (raid-wide)
     {530, 17711, 28167, 0.3}, // shadowmoon valley, doomwalker, chain lightning
 };
 
@@ -1885,7 +1946,7 @@ public:
         // Who gets the credit: the killer and their group (owner decision 2026-11-27; it used to be everybody nearby).
         // The killer may be the player, a pet / charmed unit of the player, or an npcbot (or bot pet) of the player.
         Player* killerPlayer = killer->GetCharmerOrOwnerPlayerOrPlayerItself();
-        if (!killerPlayer && killer->IsNPCBotOrPet())
+        if (!killerPlayer && NhIsBotUnit(killer, 0))
         {
             if (Creature* botKiller = killer->ToCreature())
                 killerPlayer = botKiller->GetBotOwner();
@@ -1950,7 +2011,17 @@ public:
         {
             if (creature->GetHealth() < 1 && creature->IsAlive())
             {
-                creature->setDeathState(DeathState::JustDied);
+                // Scripted boss phases (M'uru is held at 1 HP and flagged unselectable while his script summons Entropius) must NOT be marked dead
+                // here: setDeathState skips the creature's AI, so the encounter would never progress. Put such a creature back to 1 HP instead.
+                if (creature->IsDungeonBoss() || creature->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE))
+                {
+                    LOG_INFO("module", "NerfHerder: {} ({}) was alive at 0 HP in map {}; set to 1 HP instead of killing it (boss or unselectable)", creature->GetName(), creature->GetEntry(), creature->GetMapId());
+                    creature->SetHealth(1);
+                }
+                else
+                {
+                    creature->setDeathState(DeathState::JustDied);
+                }
             }
         }
 
@@ -1986,7 +2057,8 @@ public:
                 const auto& entry = *entryp;
                 if (creature->GetEntry() == entry.creature_id)
                 {
-                    if (creature->IsInCombat())
+                    // summons count too (the shield orbs of Kil'jaeden run a null AI and may never be 'in combat')
+                    if (creature->IsInCombat() || creature->IsSummon())
                     {
                         current_health_percentage = static_cast<uint32>(100.0f * (
                             static_cast<float>(creature->GetHealth()) / static_cast<float>(creature->GetMaxHealth())
@@ -2346,15 +2418,87 @@ public:
     {
         static ChatCommandTable commandNerfHerderTable =
         {
-            //{ "test", HandleTest, SEC_PLAYER, Console::No },
+            { "auras", HandleAuras, SEC_GAMEMASTER, Console::No },
+            { "party", HandleParty, SEC_GAMEMASTER, Console::No },
         };
 
         static ChatCommandTable commandTable =
         {
-            //{ "nerf", commandNerfHerderTable },
+            { "nerf", commandNerfHerderTable },
         };
 
         return commandTable;
+    }
+
+    // .nerf party <level> | off : test the party nerf without a party. The selected player (else you) is nerfed as if the lowest party member were that level.
+    // A level of 1 .. (their level - 1); "off" ends the test (the normal party check takes over again).
+    static bool HandleParty(ChatHandler* handler, std::string_view arg)
+    {
+        Player* target = handler->getSelectedPlayer();
+        if (!target)
+            target = handler->GetSession() ? handler->GetSession()->GetPlayer() : nullptr;
+        if (!target)
+            return false;
+
+        NerfHerderCreatureInfo* info = NerfHerderHelper::GetInfo(target);
+        if (arg == "off" || arg == "0")
+        {
+            info->forced_party_level = 0;
+            NerfHerderHelper::ProcessPlayerParty(target);
+            handler->PSendSysMessage("NerfHerder: party nerf test off for {} (the normal party check applies again).", target->GetName());
+            return true;
+        }
+
+        uint32_t level = 0;
+        for (char c : arg)
+        {
+            if (c < '0' || c > '9') { level = 0; break; }
+            level = level * 10 + uint32_t(c - '0');
+        }
+        if (level < 1 || level >= target->GetLevel())
+        {
+            handler->PSendSysMessage("Usage: .nerf party <level 1-{}> | off", target->GetLevel() - 1);
+            return true;
+        }
+        if (!NerfHerder_Enabled || !NerfHerder_PartyNerf_Enabled)
+        {
+            handler->SendSysMessage("NerfHerder: the party nerf is switched off in the config (NerfHerder.Enabled / NerfHerder.PartyNerfEnabled).");
+            return true;
+        }
+
+        info->forced_party_level = level;
+        NerfHerderHelper::ProcessPlayerParty(target);
+        return true;
+    }
+
+    // .nerf auras : what the nerf / buff auras (89501 - 89508: party nerf, world nerf, druid buff) look like on the selected unit (a creature, a player, a bot), or on you when
+    // nothing is selected. For every one that is present: each effect's amount as the server uses it, whether the effect is enabled, and the base amount it stores.
+    static bool HandleAuras(ChatHandler* handler)
+    {
+        Unit* target = handler->getSelectedUnit();
+        if (!target)
+            target = handler->GetSession() ? handler->GetSession()->GetPlayer() : nullptr;
+        if (!target)
+            return false;
+
+        handler->PSendSysMessage("NerfHerder auras on {} (level {}, health {}/{}):", target->GetName(), target->GetLevel(), target->GetHealth(), target->GetMaxHealth());
+        uint32 shown = 0;
+        for (uint32 id = 89501; id <= 89508; ++id)
+        {
+            Aura* aura = target->GetAura(id);
+            if (!aura)
+                continue;
+            ++shown;
+            std::string effects;
+            for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+                if (aura->HasEffect(i))
+                    effects += Acore::StringFormat("[effect {}: amount {}, enabled {}, base {}] ", i + 1, aura->GetEffect(i)->GetAmount(),
+                        aura->GetEffect(i)->IsEnabled() ? "yes" : "NO", aura->GetEffect(i)->GetBaseAmount());
+            handler->PSendSysMessage("  {}: stack {}, duration {} {}", id, aura->GetStackAmount(), aura->GetDuration(), effects);
+        }
+        if (!shown)
+            handler->SendSysMessage("  none of the auras 89501 - 89508 are on it.");
+        return true;
     }
 };
 
