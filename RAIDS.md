@@ -81,6 +81,9 @@ This raid/quest is [bugged](https://github.com/chromiecraft/chromiecraft/issues/
     - Health reduced (depends on server max lvl)
     - Damage reduced (depends on server max lvl)
 
+- Eranikus, Tyrant of the Dream (Moonglade, quest "The Nightmare Manifests")
+    - PLACEHOLDER: not nerfed yet, but might need it. About 2.7 million health and a 35x damage modifier, and nothing scales him down for a small group. The fight ends when he is redeemed at 20% health, so about 2.1 million damage is needed.
+
 ## The Burning Crusade
 
 ### Sethek Halls
@@ -90,6 +93,14 @@ This raid/quest is [bugged](https://github.com/chromiecraft/chromiecraft/issues/
 
 - Talon King Ikiss
     - Arcane Explosion reduced 50%
+
+### The Arcatraz
+
+- Arcatraz Sentinel (trash mob)
+    - Energy Discharge reduced 70%
+
+- Gargantuan Abyssal (trash mob)
+    - Meteor reduced 70%
 
 ### The Mechanar
 

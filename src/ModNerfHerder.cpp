@@ -1,4 +1,6 @@
 #include "ModNerfHerder.h"
+#include <algorithm>
+#include <cmath>
 #include "ScriptMgr.h"
 #include "Formulas.h"
 #include "Config.h"
@@ -95,6 +97,7 @@ float NerfHerder_CC_Battleground_DurationRate = 1.0f;
 uint32_t NerfHerder_CC_MinDurationMs = 1000;
 
 uint32_t NerfHerder_PartyNerf_Enabled = 0;
+float NerfHerder_PartyNerf_Exponent = 1.75f; // CUSTOM(whipowill:partycurve) 1 = plain level ratio, higher = steeper
 uint32_t NerfHerder_RaidFixes_Enabled = 0;
 
 uint32_t NerfHerder_Heroics_Enabled = 0;
@@ -175,6 +178,7 @@ public:
         NerfHerder_Arena_Unrated_Leave_APCost = sConfigMgr->GetOption<int>("NerfHerder.Arena.Unrated.Leave.APCost", 100);
 
         NerfHerder_PartyNerf_Enabled = sConfigMgr->GetOption<int>("NerfHerder.PartyNerfEnabled", 0);
+        NerfHerder_PartyNerf_Exponent = std::clamp(sConfigMgr->GetOption<float>("NerfHerder.PartyNerfExponent", 1.75f), 1.0f, 4.0f);
         NerfHerder_RaidFixes_Enabled = sConfigMgr->GetOption<int>("NerfHerder.RaidFixesEnabled", 0);
 
         NerfHerder_Heroics_Enabled = sConfigMgr->GetOption<float>("NerfHerder.Heroics.Enabled", 0);
@@ -189,6 +193,7 @@ public:
 
     uint32_t is_brand_new = 1;
     uint32_t is_altered = 0;
+    uint32_t world_checked = 0; // the world nerf was looked at once since this creature entered the world; from then on only nerfed creatures are revisited
 
     uint64_t last_second = 0; // for tracking timestamps
     uint64_t last_minute = 0; // for tracking timestamps
@@ -268,6 +273,7 @@ public:
 
     static std::vector<raidDisallowedAurasData> raidDisallowedAurasMap;
     static std::vector<raidDisallowedMobsData> raidDisallowedMobsMap;
+    static std::vector<raidDisallowedMobsData> raidKillAtOneHpMobsMap;
     static std::vector<raidBleedingMobsData> raidBleedingMobsMap;
     static std::vector<raidHealMultiMobsData> raidHealMultiMobsMap;
     static std::vector<raidDmgMultiMobsData> raidDmgMultiMobsMap;
@@ -286,6 +292,7 @@ public:
     template <class T> using MapIndex = std::unordered_map<uint32_t, std::vector<T const*>>;
     static MapIndex<raidDisallowedAurasData> raidDisallowedAurasByMap;
     static MapIndex<raidDisallowedMobsData> raidDisallowedMobsByMap;
+    static MapIndex<raidDisallowedMobsData> raidKillAtOneHpMobsByMap;
     static MapIndex<raidBleedingMobsData> raidBleedingMobsByMap;
     static MapIndex<raidHealMultiMobsData> raidHealMultiMobsByMap;
     static MapIndex<raidDmgMultiMobsData> raidDmgMultiMobsByMap;
@@ -545,16 +552,20 @@ public:
         */
     }
 
-    static int32_t GetNerfValue(uint32_t current_level, uint32_t new_level)
+    // exponent 1 = the plain level ratio (the old behaviour, used by the creature nerfs). The player party nerf passes NerfHerder.PartyNerfExponent:
+    // damage kept = ratio ^ exponent, so the cut is -(1 - ratio^exponent) * 100. It is smooth, 0 at equal levels, always inside (-100, 0) (no clamp needed
+    // to stay legal), and grows faster than the ratio the further apart the levels are, as player damage does with level (gear, talents, ratings).
+    static int32_t GetNerfValue(uint32_t current_level, uint32_t new_level, float exponent = 1.0f)
     {
         // calc proportional level change
         float ratio = static_cast<float>(new_level) / static_cast<float>(current_level);
+        if (exponent != 1.0f && ratio < 1.0f)
+            ratio = std::pow(ratio, exponent);
 
         // calc nerf multiplier (negative)
         float multiplier = -100 + (ratio * 100);
 
-        // increase nerf slightly (to account for exponential differences)
-        multiplier = multiplier * 1.25;
+        // (owner, 2026-12-06: the old extra x1.25 "for exponential differences" is gone, it pushed a 70 with a 10 to -107% -> -99%; the plain level ratio gives about -85%)
 
         // make it an integer
         int32_t negative_multiplier = static_cast<int>(multiplier);
@@ -807,7 +818,7 @@ public:
     static void ResetPlayerParty(Player* creature)
     {
         // if not a modified creature, bail...
-        if (!creature->HasAura(89501) && !creature->HasAura(89502) && !creature->HasAura(89503) && !creature->HasAura(89505) && !creature->HasAura(89506) && !creature->HasAura(89507))
+        if (!creature->HasAura(89501) && !creature->HasAura(89502) && !creature->HasAura(89503) && !creature->HasAura(89504) && !creature->HasAura(89505) && !creature->HasAura(89506) && !creature->HasAura(89507) && !creature->HasAura(89509))
             return;
 
         // load info
@@ -834,7 +845,9 @@ public:
         creature->RemoveAura(AbsorbAura);
         creature->RemoveAura(BaseStatAura);
         creature->RemoveAura(HealingAura);
+        creature->RemoveAura(89509);                     // the party nerf's healing DONE aura
         creature->RemoveAura(PhysicalDamageTakenAura);
+        creature->RemoveAura(89504);                     // leftover rage amplifier from before it moved to wow-acore-mod-endless-rage
 
         // amend logs
         creatureInfo->new_level = 0;
@@ -849,16 +862,17 @@ public:
         // if we don't need to make a change, bail -- but only while the auras are really still on the player: a zone / instance change (or anything else
         // that drops them) must not leave the nerf missing just because we remember having applied it
         if (creatureInfo->new_level == new_level &&
-            creature->HasAura(89501) && creature->HasAura(89502) && creature->HasAura(89505) && creature->HasAura(89506) && creature->HasAura(89507))
+            creature->HasAura(89501) && creature->HasAura(89502) && creature->HasAura(89509) && creature->HasAura(89507))
             return;
 
         // calc nerf value
         //int32_t negative_multiplier_hp = NerfHerderHelper::GetNerfValueHP(creature->GetMaxHealth());
-        int32_t negative_multiplier = NerfHerderHelper::GetNerfValue(creature->GetLevel(), new_level);
+        int32_t negative_multiplier = NerfHerderHelper::GetNerfValue(creature->GetLevel(), new_level, NerfHerder_PartyNerf_Exponent); // CUSTOM(whipowill:partycurve)
         int32_t positive_multiplier = -1 * negative_multiplier;
 
-        // tell the player (chat only)
-        if (creature->GetSession())
+        // tell the player (chat only), but only when the level changes: this point is also reached every second when the auras are missing
+        // (e.g. they did not stick while on a taxi flight), and that spammed the chat
+        if (creature->GetSession() && creatureInfo->new_level != new_level)
             ChatHandler(creature->GetSession()).PSendSysMessage("NerfHerder: party nerf ON ({}%, lowest party level {}).", negative_multiplier, new_level);
 
         // nerf auras
@@ -873,9 +887,20 @@ public:
         creature->CastCustomSpell(creature, HpAura, &negative_multiplier, NULL, NULL, true, NULL, NULL, creature->GetGUID());
         creature->CastCustomSpell(creature, DamageDoneTakenAura, 0, &negative_multiplier, NULL, true, NULL, NULL, creature->GetGUID());
         //creature->CastCustomSpell(creature, BaseStatAura, &negative_multiplier, &negative_multiplier, &negative_multiplier, true, NULL, NULL, creature->GetGUID());
-        creature->CastCustomSpell(creature, AbsorbAura, &negative_multiplier, NULL, NULL, true, NULL, NULL, creature->GetGUID());
-        creature->CastCustomSpell(creature, HealingAura, &negative_multiplier, NULL, NULL, true, NULL, NULL, creature->GetGUID());
+        // NO 89505 on the player party nerf (owner, 2026-12-06: asked to drop whatever touches mana regen). 89505 is NOT an absorb aura, whatever its name says: it is
+        // SPELL_AURA_ADD_PCT_MODIFIER / SPELLMOD_ALL_EFFECTS with an empty class mask, which the core applies to EVERY spell the player casts (SpellInfo::IsAffected),
+        // so it cut the effect of all own spells by X%: heals, shields and spells that give mana (Innervate, Life Tap, Mana Tide...) - and spell damage a second time
+        // on top of 89502. Clear one left over from before this change:
+        creature->RemoveAura(AbsorbAura);
+        creature->RemoveAura(89504); // same for the old rage amplifier (now wow-acore-mod-endless-rage)
+        // 89506 (HealingAura) is SPELL_AURA_MOD_HEALING_PCT: healing RECEIVED. On a player that only cut the heals the player gets, not the heals they cast (2026-12-13).
+        // The player party nerf now uses 89509 (SPELL_AURA_MOD_HEALING_DONE_PERCENT, healing DONE) and clears a leftover 89506.
+        uint32_t HealingDoneAura = 89509;
+        creature->RemoveAura(HealingAura);
+        creature->CastCustomSpell(creature, HealingDoneAura, &negative_multiplier, NULL, NULL, true, NULL, NULL, creature->GetGUID());
         creature->CastCustomSpell(creature, PhysicalDamageTakenAura, &positive_multiplier, NULL, NULL, true, NULL, NULL, creature->GetGUID());
+
+        // (the rage refund for warriors / bears moved to the separate wow-acore-mod-endless-rage module, 2026-12-10)
 
         // NOTE (2026-12-05, owner testing): the casts above hand the nerf values to the game as spell values (CastCustomSpell), and that is how this module
         // has always applied them. On the PLAYER party nerf the auras came out on the player, but with an amount of 0 on every effect (even effect 1 of
@@ -896,8 +921,7 @@ public:
         if (SpellInfo const* dmgInfo = sSpellMgr->GetSpellInfo(DamageDoneTakenAura))
             setAmount(DamageDoneTakenAura, 0, dmgInfo->Effects[0].CalcValue(creature));
         setAmount(DamageDoneTakenAura, 1, negative_multiplier);
-        setAmount(AbsorbAura, 0, negative_multiplier);
-        setAmount(HealingAura, 0, negative_multiplier);
+        setAmount(HealingDoneAura, 0, negative_multiplier);
         setAmount(PhysicalDamageTakenAura, 0, positive_multiplier);
 
         // prob need to amend player pet too??
@@ -1633,7 +1657,7 @@ std::vector<raidDisallowedMobsData> NerfHerderHelper::raidDisallowedMobsMap =
     {289, 11284}, // scholo, malicia dark shade
     {531, 15728}, // aq40, cthun tentacles (phase 2)
     {531, 15334}, // aq40, cthun tentacles (phase 2)
-    {571, 351069}, // naxx60, zombie chow
+    {533, 351069}, // naxx60, zombie chow
     {556, 20343}, // sethek halls, charming totem
     {554, 20481}, // mechanar, nethermancer sepethrea raging flames
     {550, 19551}, // tempest keep, ember of alar
@@ -1653,13 +1677,20 @@ std::vector<raidDisallowedMobsData> NerfHerderHelper::raidDisallowedMobsMap =
 
 };
 
+// mobs that die when they are left at 1 HP in a raid (killed with a real killing blow from a nearby player, so loot, credit and the encounter script work)
+std::vector<raidDisallowedMobsData> NerfHerderHelper::raidKillAtOneHpMobsMap =
+{
+    // map_id, unit_id
+    {533, 351035}, // naxx60, gothik the harvester
+};
+
 // mobs that will be bled in dungeon or raid
 std::vector<raidBleedingMobsData> NerfHerderHelper::raidBleedingMobsMap =
 {
     // zone_id, unit_id, health % to start bleeding, heath % stop bleeding, % amount to bleed per second
     {531, 15299, 10, 0, 10}, // aq40, viscidus <-- to skip freeze phase
     {531, 15727, 100, 0, 10}, // aq40, cthun (phase 2)
-    {571, 351000, 100, 50, 10}, // naxx60, thaddius
+    {533, 351000, 100, 50, 10}, // naxx60, thaddius
     {550, 19514, 100, 50, 10}, // tempest keep, alar
     {564, 22951, 100, 0, 10}, // black temple, lady malande (buggy stuff here, bleeding is the only solution I could find)
     /*
@@ -1697,24 +1728,24 @@ std::vector<raidHealMultiMobsData> NerfHerderHelper::raidHealMultiMobsMap =
     {530, 18728, 0}, // hellfire peninsula, doom lord kazzak
 
     // this is essential bc they can evade and reset easily
-    {0, 4949, 0}, // horde leader, thrall (4949),
+    {1, 4949, 0}, // horde leader, thrall (4949),
     {0, 10181, 0}, // horde leader, lady sylvanis (10181),
-    {0, 3057, 0}, // horde leader, cairne bloodhoof (3057),
-    {0, 16802, 0}, // horde leader, lor'themar theron (16802)
+    {1, 3057, 0}, // horde leader, cairne bloodhoof (3057),
+    {530, 16802, 0}, // horde leader, lor'themar theron (16802)
     {0, 29611, 0}, // alliance leader, king varian (29611),
     {0, 2784, 0}, // alliance leader, king mangi (2784),
-    {0, 7999, 0}, // alliance leader, tyrande whisperwind (7999),
-    {0, 17468, 0}, // alliance leader, prophet velen (17468)
+    {1, 7999, 0}, // alliance leader, tyrande whisperwind (7999),
+    {530, 17468, 0}, // alliance leader, prophet velen (17468)
 };
 
 // damage multiplier for specific mobs
 std::vector<raidDmgMultiMobsData> NerfHerderHelper::raidDmgMultiMobsMap =
 {
     // zone_id, unit_id, dmg multi (.1 = 90% reduction)
-    {571, 351037, 0.5}, // naxx60, four horsemen
-    {571, 351038, 0.5}, // naxx60, four horsemen
-    {571, 351039, 0.5}, // naxx60, four horsemen
-    {571, 351040, 0.5}, // naxx60, four horsemen
+    {533, 351037, 0.5}, // naxx60, four horsemen
+    {533, 351038, 0.5}, // naxx60, four horsemen
+    {533, 351039, 0.5}, // naxx60, four horsemen
+    {533, 351040, 0.5}, // naxx60, four horsemen
     //{556, 18473, 0.5}, // sethek halls, talon king ikiss
     {532, 15689, 0.7}, // kara, netherspite
     {532, 17225, 0.7}, // kara, nightbane
@@ -1740,25 +1771,29 @@ std::vector<raidDmgMultiSpellsData> NerfHerderHelper::raidDmgMultiSpellsMap =
     // zone_id, unit_id, spell_id, dmg multi (.1 = 90% reduction)
     {556, 0, 38197, 0.5}, // sethek halls, talon king ikiss, arcane explosion
     {540, 16808, 30739, 0.5}, // shattered halls, warchief kargath bladefist, blade dance
+    {552, 0, 36717, 0.3}, // arcatraz, arcatraz sentinel, energy discharge (pulses every second on everyone near it), normal
+    {552, 0, 38829, 0.3}, // arcatraz, arcatraz sentinel, energy discharge, heroic
+    {552, 0, 36837, 0.3}, // arcatraz, gargantuan abyssal, meteor (split between those it hits, so all of it on somebody standing alone), normal
+    {552, 0, 38903, 0.3}, // arcatraz, gargantuan abyssal, meteor, heroic
     {469, 0, 23478, 0.3}, // bwl, vaelastrasz (but comes from allies?), burning adrenaline -- hurt your neighbor version (23478), instakill version (23644)
     {531, 15509, 26053, 0.7}, // aq40, princess huhuran, noxious poison
     {531, 15509, 26050, 0.7}, // aq40, princess huhuran, acid spit
     {531, 15509, 26052, 0.3}, // aq40, princess huhuran, poison bolt
     {531, 0, 26134, 0.1}, // aq40, cthun (but doesn't originate from him?), eye beam
     {531, 0, 26029, 0.1}, // aq40, cthun (but doesn't originate from him?), dark glare
-    {571, 351036, 26613, 0.5}, // naxx60, razuvious, unbalancing strike
-    {571, 16024, 28322, 0.5}, // naxx60, embalming slime, embalming cloud
-    {571, 16027, 28433, 0.1}, // naxx60, living poison, explode
-    {571, 351028, 28308, 0.5}, // naxx60, patchwerk, hateful strike
-    {571, 0, 28084, 0.5}, // naxx60, thaddius (but not from him), charges
-    {571, 0, 28085, 0.5}, // naxx60, thaddius (but not from him), charges
-    {571, 0, 29660, 0.5}, // naxx60, thaddius (but not from him), charges
-    {571, 0, 28062, 0.5}, // naxx60, thaddius (but not from him), charges
-    {571, 0, 28059, 0.5}, // naxx60, thaddius (but not from him), charges
-    {571, 0, 29659, 0.5}, // naxx60, thaddius (but not from him), charges
-    {571, 16218, 28099, 0.5}, // naxx60, thaddius (this is tesla coil unit), tesla coil shock
-    {571, 351000, 28167, 0.5}, // naxx60, thaddius, chain lightning
-    {571, 351018, 28524, 0.1}, // naxx60, saphiron, frost breath
+    {533, 351036, 26613, 0.5}, // naxx60, razuvious, unbalancing strike
+    {533, 16024, 28322, 0.5}, // naxx60, embalming slime, embalming cloud
+    {533, 16027, 28433, 0.1}, // naxx60, living poison, explode
+    {533, 351028, 28308, 0.5}, // naxx60, patchwerk, hateful strike
+    {533, 0, 28084, 0.5}, // naxx60, thaddius (but not from him), charges
+    {533, 0, 28085, 0.5}, // naxx60, thaddius (but not from him), charges
+    {533, 0, 29660, 0.5}, // naxx60, thaddius (but not from him), charges
+    {533, 0, 28062, 0.5}, // naxx60, thaddius (but not from him), charges
+    {533, 0, 28059, 0.5}, // naxx60, thaddius (but not from him), charges
+    {533, 0, 29659, 0.5}, // naxx60, thaddius (but not from him), charges
+    {533, 16218, 28099, 0.5}, // naxx60, thaddius (this is tesla coil unit), tesla coil shock
+    {533, 351000, 28167, 0.5}, // naxx60, thaddius, chain lightning
+    {533, 351018, 28524, 0.1}, // naxx60, saphiron, frost breath
     {544, 17256, 30616, 0.5}, // magtheridons lair, magtheridon, blast nova
     {544, 17256, 30613, 0.5}, // magtheridons lair, magtheridon, blast nova
     {550, 19514, 34229, 0}, // tempest keep, alar, flame quills
@@ -1823,6 +1858,7 @@ std::vector<raidDmgMultiSpellsData> NerfHerderHelper::raidDmgMultiSpellsMap =
 
 NerfHerderHelper::MapIndex<raidDisallowedAurasData> NerfHerderHelper::raidDisallowedAurasByMap;
 NerfHerderHelper::MapIndex<raidDisallowedMobsData> NerfHerderHelper::raidDisallowedMobsByMap;
+NerfHerderHelper::MapIndex<raidDisallowedMobsData> NerfHerderHelper::raidKillAtOneHpMobsByMap;
 NerfHerderHelper::MapIndex<raidBleedingMobsData> NerfHerderHelper::raidBleedingMobsByMap;
 NerfHerderHelper::MapIndex<raidHealMultiMobsData> NerfHerderHelper::raidHealMultiMobsByMap;
 NerfHerderHelper::MapIndex<raidDmgMultiMobsData> NerfHerderHelper::raidDmgMultiMobsByMap;
@@ -1832,6 +1868,7 @@ void NerfHerderHelper::BuildRaidIndex()
 {
     raidDisallowedAurasByMap = BuildMapIndex(raidDisallowedAurasMap);
     raidDisallowedMobsByMap = BuildMapIndex(raidDisallowedMobsMap);
+    raidKillAtOneHpMobsByMap = BuildMapIndex(raidKillAtOneHpMobsMap);
     raidBleedingMobsByMap = BuildMapIndex(raidBleedingMobsMap);
     raidHealMultiMobsByMap = BuildMapIndex(raidHealMultiMobsMap);
     raidDmgMultiMobsByMap = BuildMapIndex(raidDmgMultiMobsMap);
@@ -2003,8 +2040,16 @@ public:
         // only run once a second
         if (!NerfHerderHelper::HasTimeElapsed(creature, 1)) return;
 
-        // add any blanket debuffs (only effects world)
-        NerfHerderHelper::ProcessCreatureWorld(creature);
+        // add any blanket debuffs (only effects world): decided ONCE, on the first update after the creature enters the world. After that only a creature
+        // that was nerfed is looked at again (an evade or a respawn takes the nerf off and it has to be put back on); the rest are skipped.
+        {
+            NerfHerderCreatureInfo* worldInfo = NerfHerderHelper::GetInfo(creature);
+            if (!worldInfo->world_checked || worldInfo->is_altered)
+            {
+                NerfHerderHelper::ProcessCreatureWorld(creature);
+                worldInfo->world_checked = 1;
+            }
+        }
 
         // fix weird dead but not dead creatures (bug fix)
         if (creature->GetMap()->IsDungeon() || creature->GetMap()->IsRaid())
@@ -2046,6 +2091,25 @@ public:
                 {
                     if (creature->IsInCombat())
                         creature->setDeathState(DeathState::JustDied);
+                }
+            }
+
+            // find mobs that must die when left at 1 HP and finish them with a real killing blow (a nearby player is the killer, so the
+            // loot, the credit and the boss script's JustDied all happen; setDeathState would skip them)
+            for (const auto* entryp : NerfHerderHelper::ForMap(NerfHerderHelper::raidKillAtOneHpMobsByMap, creature->GetMapId()))
+            {
+                if (creature->GetEntry() == entryp->creature_id && creature->IsAlive() && creature->GetHealth() <= 1)
+                {
+                    if (Player* nearest_player = creature->SelectNearestPlayer(150.0f))
+                    {
+                        // make sure the kill pays out: a loot recipient, and the "players did enough of the damage" rule (it can be unmet when the
+                        // last health did not come from a player, e.g. the boss's own script) must both hold, or Unit::Kill gives no loot or credit
+                        if (!creature->hasLootRecipient())
+                            creature->SetLootRecipient(nearest_player);
+                        if (creature->GetPlayerDamageReq())
+                            creature->LowerPlayerDamageReq(creature->GetPlayerDamageReq());
+                        nearest_player->DealDamage(nearest_player, creature, 1);
+                    }
                 }
             }
 

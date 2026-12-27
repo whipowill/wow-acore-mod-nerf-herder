@@ -15,6 +15,12 @@ NerfHerder.ForcePvPEnabled = 1
 # nerf players when partied w/ lower level teammates, 0=off 1=on
 NerfHerder.PartyNerfEnabled = 1
 
+# steepness of the party nerf curve, 1.0 to 4.0 (restart only, no recompile once built).
+# damage you keep = (lowest party level / your level) ^ exponent.
+# default 1.75. 1.0 = the plain level ratio (a 70 with a 15 keeps 21%); higher = steeper, the wider the gap the more extra cut.
+# examples (you / lowest party level -> kept damage and health): 70/16: 1.0 23%, 1.75 7.6%, 2.0 5.2%.  70/50: 1.0 71%, 1.75 56%, 2.0 51%.  40/30: 1.0 75%, 1.75 60%, 2.0 56%
+NerfHerder.PartyNerfExponent = 1.75
+
 #################################################
 # HONOR
 #################################################
