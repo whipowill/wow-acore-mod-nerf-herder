@@ -1,4 +1,4 @@
-# Nerf Herder
+# Nerf Herder for AzerothCore
 
 An AzerothCore module for nerfing creatures en masse for various purposes.
 
