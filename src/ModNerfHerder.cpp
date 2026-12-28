@@ -193,7 +193,8 @@ public:
 
     uint32_t is_brand_new = 1;
     uint32_t is_altered = 0;
-    uint32_t world_checked = 0; // the world nerf was looked at once since this creature entered the world; from then on only nerfed creatures are revisited
+    uint32_t world_checked = 0; // the world nerf was looked at once since this creature entered the world; from then on only creatures that were ever nerfed are revisited
+    uint32_t auras_stuck = 0; // the nerf auras were really on it after the last nerf (some creatures may be immune): only then a missing aura means "gone, put it back"
 
     uint64_t last_second = 0; // for tracking timestamps
     uint64_t last_minute = 0; // for tracking timestamps
@@ -637,8 +638,9 @@ public:
         // if not a modified creature, bail...
         if (!creatureInfo->is_altered) return;
 
-        // we would reset if evading, or if respawned...
-        if (creature->IsInEvadeMode() || creatureInfo->new_level != creature->GetLevel())
+        // we would reset if the auras are gone (an evade drops them all), or if respawned. Asking "is it evading?" here is not enough: this runs once a second,
+        // and a creature close to its home is back before anybody asks.
+        if ((creatureInfo->auras_stuck && !creature->HasAura(89502)) || creatureInfo->new_level != creature->GetLevel())
         {
             // amend logs
             creatureInfo->is_altered = 0;
@@ -680,12 +682,12 @@ public:
             creatureInfo->original_health = creature->GetMaxHealth();
             creatureInfo->original_armor = creature->GetArmor();
 
-            // log changes
-            creatureInfo->new_level = new_level;
-
             // mark as not new anymore
             creatureInfo->is_brand_new = 0;
         }
+
+        // log changes (every time: the allowed level can differ from the last one, in another zone)
+        creatureInfo->new_level = new_level;
 
         // get nerf multiplier
         int32_t negative_multiplier_hp = NerfHerderHelper::GetNerfValueHP(creatureInfo->original_health);
@@ -729,6 +731,7 @@ public:
 
         // amend logs
         creatureInfo->is_altered = 1;
+        creatureInfo->auras_stuck = creature->HasAura(DamageDoneTakenAura) ? 1 : 0;
     }
 
     static void ProcessCreatureWorld(Creature* creature)
@@ -2034,17 +2037,22 @@ public:
     {
         // catch errors...
         if (!creature) return;
-        if (!creature->IsAlive()) return;
         if (!NerfHerder_Enabled) return;
+        if (!creature->IsAlive())
+        {
+            NerfHerderHelper::GetInfo(creature)->world_checked = 0;     // it may come back with another level, and without the forced PvP flag
+            return;
+        }
 
         // only run once a second
         if (!NerfHerderHelper::HasTimeElapsed(creature, 1)) return;
 
-        // add any blanket debuffs (only effects world): decided ONCE, on the first update after the creature enters the world. After that only a creature
-        // that was nerfed is looked at again (an evade or a respawn takes the nerf off and it has to be put back on); the rest are skipped.
+        // add any blanket debuffs (only effects world): decided ONCE, on the first update after the creature enters the world or respawns. After that only a creature
+        // that was nerfed before is looked at again (an evade takes the nerf off and it has to be put back on); the rest are skipped.
+        // Not while it runs home: a guard that chased somebody out of town is not in a town area then (IsFieldAgent), so it got its real level back and kept it.
         {
             NerfHerderCreatureInfo* worldInfo = NerfHerderHelper::GetInfo(creature);
-            if (!worldInfo->world_checked || worldInfo->is_altered)
+            if ((!worldInfo->world_checked || !worldInfo->is_brand_new) && !creature->IsInEvadeMode())
             {
                 NerfHerderHelper::ProcessCreatureWorld(creature);
                 worldInfo->world_checked = 1;

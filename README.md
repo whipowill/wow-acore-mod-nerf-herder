@@ -57,6 +57,10 @@ I also recommend limiting crowd control abilities to 2 seconds.
 
 Special thanks to 55Honey for his [ZoneDebuff](https://github.com/55Honey/Acore_ZoneDebuff) method.
 
+## License
+
+[GNU Affero General Public License v3.0](LICENSE)
+
 ## External Links
 
 - [AzerothCore](https://github.com/azerothcore/azerothcore-wotlk)
