@@ -2,9 +2,7 @@
 
 An AzerothCore module for nerfing creatures en masse for various purposes.
 
-Whereas [AutoBalance](https://github.com/azerothcore/mod-AutoBalance) is useful for managing the difficulty of dungeons and raids, this mod is primarily focused on managing the difficulty of the open world.
-
-Additional purposes are to nerf pvp encounters w/ changes to world and bg rewards, to nerf raid encounters so they can be completed solo (or w/ small group), and to nerf players when partied w/ low level friends.
+This mod is meant to work in cooperation with [AutoBalance](https://github.com/azerothcore/mod-AutoBalance).
 
 ## Features
 
@@ -15,16 +13,10 @@ Each of these features is optional.  Does not affect world database.  Uninstalli
     - Nerf town guards to match zone recommended level
     - Nerf faction leaders to be defeatable w/ small party
     - Nerf world bosses to be defeatable w/ small party
-- PvP
-    - Nerf battleground damage and healing as a percentage
-    - Shorten crowd control effects duration
-    - Customize battleground rewards w/ win, lose, and per kill settings
-    - Flag all world faction NPCs as PvP who grant honor (and gold) on kill
-    - Incentivize faction town raids by giving a chance for world buff
+- Dungeons & Raids
+    - Nerf specific encounters to be completable solo or w/ small group (see [details](https://github.com/whipowill/wow-acore-mod-nerf-herder/tree/master/RAIDS.md)) **<-- most development is here now**
 - Heroic
     - Nerf heroic dungeons with a flat percentage damage cut
-- Raid
-    - Nerf specific encounters to be completable solo or w/ small group (see [details](https://github.com/whipowill/wow-acore-mod-nerf-herder/tree/master/RAIDS.md)) **<-- most development is here now**
 - Party
     - Nerf high level players when partied w/ low level friends
 
@@ -50,8 +42,6 @@ I also recommend limiting crowd control abilities to 2 seconds.
 ## Additional Notes
 
 - If you are standing right next to a respawn of a previously nerfed creature, they might show the wrong level.  But if you run ``.npc info`` on them (or leave and come back) it will show correct.
-
-- To control the existance or non-existence of certain PvP vendors -- such as vendors not belonging in your particular expansion -- I use MySQL commands found [here](https://github.com/whipowill/sh-azerothcore/tree/master/patches).
 
 ## Credits
 

@@ -21,9 +21,6 @@
 #include "Random.h"
 #include "Log.h"
 #include <unordered_map>
-#include <ctime>
-#include <random>
-#include <chrono>
 
 // NpcBots test that also compiles on a core WITHOUT NpcBots: the virtual Object::IsNPCBotOrPet() only exists in the NpcBots fork; where it is missing this is always false.
 namespace
@@ -35,66 +32,7 @@ namespace
 uint32_t NerfHerder_Enabled = 0;
 uint32_t NerfHerder_PlayerLevelEnabled = 0;
 uint32_t NerfHerder_ZoneLevelEnabled = 0;
-uint32_t NerfHerder_ForcePvPEnabled = 0;
 uint32_t NerfHerder_MaxPlayerLevel = 80;
-
-uint32_t NerfHerder_Honor_Enabled = 0;
-float NerfHerder_Honor_Rate = 0;
-uint32_t NerfHerder_Honor_GreyEnabled = 0;
-float NerfHerder_Honor_GreyRate = 0;
-uint32_t NerfHerder_Honor_PlunderEnabled = 0;
-uint32_t NerfHerder_Honor_PlunderAmountPerLevel = 0;
-
-uint32_t NerfHerder_WorldBuff_Enabled = 0;
-float NerfHerder_WorldBuff_KillChance = 0;
-uint32_t NerfHerder_WorldBuff_Cooldown = 0;
-uint32_t NerfHerder_WorldBuff_SpellId_01 = 0;
-uint32_t NerfHerder_WorldBuff_SpellId_02 = 0;
-uint32_t NerfHerder_WorldBuff_SpellId_03 = 0;
-uint32_t NerfHerder_WorldBuff_Alliance_LastKillTime = 0;
-uint32_t NerfHerder_WorldBuff_Alliance_LastBuffTime = 0;
-uint32_t NerfHerder_WorldBuff_Horde_LastKillTime = 0;
-uint32_t NerfHerder_WorldBuff_Horde_LastBuffTime = 0;
-
-uint32_t NerfHerder_Battleground_Enabled = 0;
-
-uint32_t NerfHerder_Battleground_Win_HKReward = 0;
-uint32_t NerfHerder_Battleground_Win_RepReward = 0;
-uint32_t NerfHerder_Battleground_Win_HonorReward = 0;
-uint32_t NerfHerder_Battleground_Win_APReward = 0;
-uint32_t NerfHerder_Battleground_Win_GoldReward = 0;
-uint32_t NerfHerder_Battleground_Win_XPReward = 0;
-
-uint32_t NerfHerder_Battleground_Lose_HKReward = 0;
-uint32_t NerfHerder_Battleground_Lose_RepReward = 0;
-uint32_t NerfHerder_Battleground_Lose_HonorReward = 0;
-uint32_t NerfHerder_Battleground_Lose_APReward = 0;
-uint32_t NerfHerder_Battleground_Lose_GoldReward = 0;
-uint32_t NerfHerder_Battleground_Lose_XPReward = 0;
-
-uint32_t NerfHerder_Battleground_PerKill_HKReward = 0;
-uint32_t NerfHerder_Battleground_PerKill_RepReward = 0;
-uint32_t NerfHerder_Battleground_PerKill_HonorReward = 0;
-uint32_t NerfHerder_Battleground_PerKill_APReward = 0;
-uint32_t NerfHerder_Battleground_PerKill_GoldReward = 0;
-uint32_t NerfHerder_Battleground_PerKill_XPReward = 0;
-
-// unrated arena games only (rated games are never touched by these)
-uint32_t NerfHerder_Arena_Unrated_Enabled = 1;
-uint32_t NerfHerder_Arena_Unrated_MinDuration = 30;
-uint32_t NerfHerder_Arena_Unrated_Win_APReward = 100;
-uint32_t NerfHerder_Arena_Unrated_Lose_APReward = 0;
-uint32_t NerfHerder_Arena_Unrated_Leave_APCost = 100; // arena points TAKEN for leaving an unrated game that is in progress (never below 0 points)
-uint32_t NerfHerder_Arena_Unrated_Lose_APCost = 100; // arena points TAKEN for losing an unrated game (never below 0 points)
-
-float NerfHerder_Battleground_DamageRate = 0;
-float NerfHerder_Battleground_HealingRate = 0;
-
-// crowd control duration in battlegrounds and arenas (the technique mod-autobalance uses: shorten the aura when it is applied)
-uint32_t NerfHerder_CC_Enabled = 0;
-float NerfHerder_CC_Arena_DurationRate = 1.0f;
-float NerfHerder_CC_Battleground_DurationRate = 1.0f;
-uint32_t NerfHerder_CC_MinDurationMs = 1000;
 
 uint32_t NerfHerder_PartyNerf_Enabled = 0;
 float NerfHerder_PartyNerf_Exponent = 1.75f; // CUSTOM(whipowill:partycurve) 1 = plain level ratio, higher = steeper
@@ -123,65 +61,12 @@ public:
         NerfHerder_Enabled = sConfigMgr->GetOption<int>("NerfHerder.Enabled", 0);
         NerfHerder_PlayerLevelEnabled = sConfigMgr->GetOption<int>("NerfHerder.PlayerLevelEnabled", 0);
         NerfHerder_ZoneLevelEnabled = sConfigMgr->GetOption<int>("NerfHerder.ZoneLevelEnabled", 0);
-        NerfHerder_ForcePvPEnabled = sConfigMgr->GetOption<int>("NerfHerder.ForcePvPEnabled", 0);
-
-        NerfHerder_Honor_Enabled = sConfigMgr->GetOption<int>("NerfHerder.Honor.Enabled", 0);
-        NerfHerder_Honor_Rate = sConfigMgr->GetOption<float>("NerfHerder.Honor.Rate", 1);
-        NerfHerder_Honor_GreyEnabled = sConfigMgr->GetOption<int>("NerfHerder.Honor.GreyEnabled", 0);
-        NerfHerder_Honor_GreyRate = sConfigMgr->GetOption<float>("NerfHerder.Honor.GreyRate", 1);
-        NerfHerder_Honor_PlunderEnabled = sConfigMgr->GetOption<int>("NerfHerder.Honor.PlunderEnabled", 0);
-        NerfHerder_Honor_PlunderAmountPerLevel = sConfigMgr->GetOption<int>("NerfHerder.Honor.PlunderAmountPerLevel", 0);
-
-        NerfHerder_WorldBuff_Enabled = sConfigMgr->GetOption<int>("NerfHerder.WorldBuff.Enabled", 0);
-        NerfHerder_WorldBuff_KillChance = sConfigMgr->GetOption<float>("NerfHerder.WorldBuff.KillChance", 0);
-        NerfHerder_WorldBuff_Cooldown = sConfigMgr->GetOption<int>("NerfHerder.WorldBuff.Cooldown", 0);
-        NerfHerder_WorldBuff_SpellId_01 = sConfigMgr->GetOption<int>("NerfHerder.WorldBuff.SpellId.01", 0);
-        NerfHerder_WorldBuff_SpellId_02 = sConfigMgr->GetOption<int>("NerfHerder.WorldBuff.SpellId.02", 0);
-        NerfHerder_WorldBuff_SpellId_03 = sConfigMgr->GetOption<int>("NerfHerder.WorldBuff.SpellId.03", 0);
-
-        NerfHerder_Battleground_Enabled = sConfigMgr->GetOption<int>("NerfHerder.Battleground.Enabled", 0);
-        NerfHerder_Battleground_DamageRate = sConfigMgr->GetOption<float>("NerfHerder.Battleground.DamageRate", 0);
-        NerfHerder_Battleground_HealingRate = sConfigMgr->GetOption<float>("NerfHerder.Battleground.HealingRate", 0);
-
-        NerfHerder_CC_Enabled = sConfigMgr->GetOption<int>("NerfHerder.CC.Enabled", 0);
-        float const ccRate = sConfigMgr->GetOption<float>("NerfHerder.CC.DurationRate", 1.0f);
-        NerfHerder_CC_Arena_DurationRate = sConfigMgr->GetOption<float>("NerfHerder.CC.Arena.DurationRate", ccRate);
-        NerfHerder_CC_Battleground_DurationRate = sConfigMgr->GetOption<float>("NerfHerder.CC.Battleground.DurationRate", ccRate);
-        NerfHerder_CC_MinDurationMs = sConfigMgr->GetOption<int>("NerfHerder.CC.MinDurationMs", 1000);
-
-        NerfHerder_Battleground_Win_HKReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.Win.HKReward", 0);
-        NerfHerder_Battleground_Win_RepReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.Win.RepReward", 0);
-        NerfHerder_Battleground_Win_HonorReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.Win.HonorReward", 0);
-        NerfHerder_Battleground_Win_APReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.Win.APReward", 0);
-        NerfHerder_Battleground_Win_GoldReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.Win.GoldReward", 0);
-        NerfHerder_Battleground_Win_XPReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.Win.XPReward", 0);
-
-        NerfHerder_Battleground_Lose_HKReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.Lose.HKReward", 0);
-        NerfHerder_Battleground_Lose_RepReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.Lose.RepReward", 0);
-        NerfHerder_Battleground_Lose_HonorReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.Lose.HonorReward", 0);
-        NerfHerder_Battleground_Lose_APReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.Lose.APReward", 0);
-        NerfHerder_Battleground_Lose_GoldReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.Lose.GoldReward", 0);
-        NerfHerder_Battleground_Lose_XPReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.Lose.XPReward", 0);
-
-        NerfHerder_Battleground_PerKill_HKReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.PerKill.HKReward", 0);
-        NerfHerder_Battleground_PerKill_RepReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.PerKill.RepReward", 0);
-        NerfHerder_Battleground_PerKill_HonorReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.PerKill.HonorReward", 0);
-        NerfHerder_Battleground_PerKill_APReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.PerKill.APReward", 0);
-        NerfHerder_Battleground_PerKill_GoldReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.PerKill.GoldReward", 0);
-        NerfHerder_Battleground_PerKill_XPReward = sConfigMgr->GetOption<int>("NerfHerder.Battleground.PerKill.XPReward", 0);
-
-        NerfHerder_Arena_Unrated_Enabled = sConfigMgr->GetOption<int>("NerfHerder.Arena.Unrated.Enabled", 1);
-        NerfHerder_Arena_Unrated_MinDuration = sConfigMgr->GetOption<int>("NerfHerder.Arena.Unrated.MinDuration", 30);
-        NerfHerder_Arena_Unrated_Win_APReward = sConfigMgr->GetOption<int>("NerfHerder.Arena.Unrated.Win.APReward", 100);
-        NerfHerder_Arena_Unrated_Lose_APReward = sConfigMgr->GetOption<int>("NerfHerder.Arena.Unrated.Lose.APReward", 0);
-        NerfHerder_Arena_Unrated_Lose_APCost = sConfigMgr->GetOption<int>("NerfHerder.Arena.Unrated.Lose.APCost", 100);
-        NerfHerder_Arena_Unrated_Leave_APCost = sConfigMgr->GetOption<int>("NerfHerder.Arena.Unrated.Leave.APCost", 100);
 
         NerfHerder_PartyNerf_Enabled = sConfigMgr->GetOption<int>("NerfHerder.PartyNerfEnabled", 0);
         NerfHerder_PartyNerf_Exponent = std::clamp(sConfigMgr->GetOption<float>("NerfHerder.PartyNerfExponent", 1.75f), 1.0f, 4.0f);
         NerfHerder_RaidFixes_Enabled = sConfigMgr->GetOption<int>("NerfHerder.RaidFixesEnabled", 0);
 
-        NerfHerder_Heroics_Enabled = sConfigMgr->GetOption<float>("NerfHerder.Heroics.Enabled", 0);
+        NerfHerder_Heroics_Enabled = sConfigMgr->GetOption<int>("NerfHerder.Heroics.Enabled", 0);
         NerfHerder_Heroics_DamageRate = sConfigMgr->GetOption<float>("NerfHerder.Heroics.DamageRate", 0);
     }
 };
@@ -196,21 +81,12 @@ public:
     uint32_t world_checked = 0; // the world nerf was looked at once since this creature entered the world; from then on only creatures that were ever nerfed are revisited
     uint32_t auras_stuck = 0; // the nerf auras were really on it after the last nerf (some creatures may be immune): only then a missing aura means "gone, put it back"
 
-    uint64_t last_second = 0; // for tracking timestamps
-    uint64_t last_minute = 0; // for tracking timestamps
-
     uint32_t original_level = 0;
     uint32_t forced_party_level = 0; // .nerf party <level>: test switch, the party nerf acts as if the lowest party member had this level (0 = off)
     uint32_t original_health = 0;
     uint32_t original_armor = 0;
 
     uint32_t new_level = 0;
-    uint32_t new_health = 0;
-    uint32_t new_armor = 0;
-};
-
-struct VendorData {
-    uint32_t expansionID; // 1=TBC, 2=WOTLK
 };
 
 struct TownData {
@@ -316,190 +192,6 @@ public:
 
     static void BuildRaidIndex();
 
-    static uint32 GetBattlegroundFactionId(Player* player)
-    {
-        uint32 faction_id = 0;
-        switch (player->GetMapId())
-        {
-            case MAP_WARSONG_GULCH:
-                // Warsong Outriders (Horde) / Silverwing Sentinels (Alliance)
-                faction_id = player->GetTeamId() == TEAM_ALLIANCE ? 890 : 889;
-                break;
-            case MAP_ARATHI_BASIN:
-                // The Defilers (Horde) / The League of Arathor (Alliance)
-                faction_id = player->GetTeamId() == TEAM_ALLIANCE ? 509 : 510;
-                break;
-            case MAP_ALTERAC_VALLEY:
-                // Frostwolf Clan (Horde) / Stormpike Guard (Alliance)
-                faction_id = player->GetTeamId() == TEAM_ALLIANCE ? 730 : 729;
-                break;
-            case MAP_EYE_OF_THE_STORM:
-                // no factions on this one
-                break;
-            case MAP_STRAND_OF_THE_ANCIENTS:
-                // The Valiance Expedition is the Alliance faction for the battleground,
-                // and the Warsong Offensive is the Horde faction. However, no reputation
-                // is earned by competing in this battleground.
-                break;
-            case MAP_ISLE_OF_CONQUEST:
-                // no factions on this one??
-                break;
-        }
-
-        return faction_id;
-    }
-
-    static void GrantRewardGold(Player* player, uint32_t amount, uint32_t is_announce = 0)
-    {
-        uint32_t currentmoney = player->GetMoney();
-        uint32_t rewardmoney = player->GetLevel() * amount; // in copper from config
-
-        if (is_announce)
-        {
-            std::ostringstream ss;
-            ss << "|cffffc107You have been awarded " << (rewardmoney / 100 / 100) << " gold.|r";
-            ChatHandler(player->GetSession()).PSendSysMessage(ss.str().c_str());
-        }
-
-        // add bonus gold
-        player->SetMoney(currentmoney + rewardmoney);
-    }
-
-    static void GrantRewardHK(Player* player, uint32_t amount, uint32_t is_announce = 0)
-    {
-        if (is_announce)
-        {
-            std::ostringstream ss;
-            ss << "|cff2196f3You have been awarded " << amount << " honorable kills.|r";
-            ChatHandler(player->GetSession()).PSendSysMessage(ss.str().c_str());
-        }
-
-        // amend stats
-        player->ApplyModUInt32Value(PLAYER_FIELD_KILLS, amount, true);
-        player->ApplyModUInt32Value(PLAYER_FIELD_LIFETIME_HONORABLE_KILLS, amount, true);
-
-        // trigger achieves
-        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_EARN_HONORABLE_KILL);
-        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_HONORABLE_KILL_AT_AREA, player->GetAreaId());
-    }
-
-    static void GrantRewardHonor(Player* player, uint32_t amount, uint32_t is_announce = 0)
-    {
-        if (is_announce)
-        {
-            std::ostringstream ss;
-            ss << "|cff2196f3You have been awarded " << amount << " honor.|r";
-            ChatHandler(player->GetSession()).PSendSysMessage(ss.str().c_str());
-        }
-
-        // add bonus honor
-        player->ModifyHonorPoints(amount);
-        player->ApplyModUInt32Value(PLAYER_FIELD_TODAY_CONTRIBUTION, amount, true);
-    }
-
-    static void GrantRewardArena(Player* player, uint32_t amount, uint32_t is_announce = 0)
-    {
-        if (is_announce)
-        {
-            std::ostringstream ss;
-            ss << "|cff2196f3You have been awarded " << amount << " arena points.|r";
-            ChatHandler(player->GetSession()).PSendSysMessage(ss.str().c_str());
-        }
-
-        // add bonus arena points
-        player->ModifyArenaPoints(amount);
-    }
-
-    // the opposite of GrantRewardArena: takes arena points away (a player can never go below 0, so at most what they have is taken)
-    static void TakeArenaPoints(Player* player, uint32_t amount, uint32_t is_announce = 0)
-    {
-        uint32_t const taken = std::min<uint32_t>(amount, player->GetArenaPoints());
-
-        if (is_announce)
-        {
-            std::ostringstream ss;
-            ss << "|cffe53935You lost " << taken << " arena points.|r";
-            ChatHandler(player->GetSession()).PSendSysMessage(ss.str().c_str());
-        }
-
-        if (taken)
-            player->ModifyArenaPoints(-static_cast<int32>(taken));
-    }
-
-    static void GrantRewardRep(Player* player, uint32_t faction_id, uint32_t amount, uint32_t is_announce = 0)
-    {
-        if (is_announce)
-        {
-            // game reports this to player already
-        }
-
-        // get current rep
-        uint32 current = player->GetReputation(faction_id);
-        player->SetReputation(faction_id, current + amount);
-    }
-
-    static void GrantRewardXP(Player* player, uint32_t percentage, uint32_t is_announce = 0)
-    {
-        if (is_announce)
-        {
-            std::ostringstream ss;
-            ss << "|cff7e57c2You have been awarded " << percentage << " percent experience.|r";
-            ChatHandler(player->GetSession()).PSendSysMessage(ss.str().c_str());
-        }
-
-        // add bonus gold
-        uint32 basexp = sObjectMgr->GetXPForLevel(player->GetLevel());
-        float bonusxp = static_cast<float>(basexp) * (static_cast<float>(percentage) / 100);
-        player->GiveXP(static_cast<uint32>(bonusxp), nullptr);
-    }
-
-    static void ApplyWorldBuff(Player* player)
-    {
-        // if disabled, bail
-        if (!NerfHerder_WorldBuff_Enabled) return;
-
-        // log the time
-        uint32_t timestamp = static_cast<uint32_t>(GameTime::GetGameTime().count());
-
-        // cooldown first (cheap): has it been enough time since the last world buff for this faction?  if not, bail
-        uint32_t& lastBuffTime = player->GetTeamId() == TEAM_ALLIANCE ? NerfHerder_WorldBuff_Alliance_LastBuffTime : NerfHerder_WorldBuff_Horde_LastBuffTime;
-        if (player->GetTeamId() != TEAM_ALLIANCE && player->GetTeamId() != TEAM_HORDE)
-            return;
-        if ((timestamp - lastBuffTime) < (NerfHerder_WorldBuff_Cooldown * 60))
-            return;
-
-        // if we don't roll to trigger world buff, bail (the core's shared generator: no new random_device + mt19937 per call)
-        if (frand(0.0f, 1.0f) > NerfHerder_WorldBuff_KillChance)
-            return;
-
-        // at this point, we are going to world buff so log it
-        lastBuffTime = timestamp;
-
-        // choose which buff to give
-        uint32_t chosen_buff = 0;
-        uint rand_number = urand(1, 3);
-        if (rand_number == 1)
-            chosen_buff = NerfHerder_WorldBuff_SpellId_01;
-        else if (rand_number == 2)
-            chosen_buff = NerfHerder_WorldBuff_SpellId_02;
-        else if (rand_number == 3)
-            chosen_buff = NerfHerder_WorldBuff_SpellId_03;
-
-        // apply world buff to all players
-        player->GetMap()->DoForAllPlayers([&](Player* p)
-        {
-            uint32_t is_faction_match = 0;
-            if (player->GetTeamId() == TEAM_ALLIANCE) is_faction_match = p->GetTeamId() == TEAM_ALLIANCE ? 1 : 0;
-            if (player->GetTeamId() == TEAM_HORDE) is_faction_match = p->GetTeamId() == TEAM_HORDE ? 1 : 0;
-
-            // no matter where they are, buff all players
-            if (p->IsAlive() && p->IsPlayer() && is_faction_match)
-            {
-                p->CastSpell(p, chosen_buff, true);
-            }
-        });
-    }
-
     static uint32_t IsFieldAgent(Creature* creature)
     {
         // this will get the area id (as opposed to zone id or map id)
@@ -579,53 +271,12 @@ public:
         return negative_multiplier;
     }
 
-    static bool HasTimeElapsed(Unit* unit, uint32_t seconds)
+    // True once a second for every unit, each in its own part of the second so that they do not all come at once. This runs for every unit on every
+    // update: it only looks at the clock, nothing is looked up or stored. diff = the time since the unit's last update.
+    static bool OncePerSecond(Unit* unit, uint32 diff)
     {
-        // don't run invalid mobs
-        if (!unit || !unit->IsAlive() || unit->IsDuringRemoveFromWorld())
-            return false;
-
-        // load info
-        NerfHerderCreatureInfo *creatureInfo = NerfHerderHelper::GetInfo(unit);
-
-        // get the last timestamp saved
-        uint32_t last = 0;
-        if (seconds == 1)
-            last = creatureInfo->last_second;
-        else
-            last = creatureInfo->last_minute;
-
-        // get the current time
-        uint32_t time = static_cast<uint32_t>(GameTime::GetGameTime().count()); // cached by the world update, no system call
-
-        // if this creature had no last timestamp...
-        if (!last)
-        {
-            // save current time
-            if (seconds == 1)
-                creatureInfo->last_second = time;
-            else
-                creatureInfo->last_minute = time;
-
-            // return
-            return false;
-        }
-
-        // if desired time has passed...
-        if (time >= (last + seconds))
-        {
-            // save current time
-            if (seconds == 1)
-                creatureInfo->last_second = time;
-            else
-                creatureInfo->last_minute = time;
-
-            // return
-            return true;
-        }
-
-        // return
-        return false;
+        uint64 const now = uint64(GameTime::GetGameTimeMS().count()) + uint64(unit->GetGUID().GetCounter()) * 37;
+        return now % 1000 < diff;
     }
 
     static void ResetCreatureWorld(Creature* creature)
@@ -805,16 +456,6 @@ public:
                     }
                 }
             }
-
-            // if force pvp is enabled...
-            if (NerfHerder_ForcePvPEnabled)
-            {
-                if (is_field_agent)
-                {
-                    // force them to be pvp
-                    creature->SetPvP(true);
-                }
-            }
         }
     }
 
@@ -974,7 +615,7 @@ public:
                 }
 
                 // if lowest lvl teammate is more than 5 levels below you...
-                if (lowestLevel < static_cast<uint32>(creature->GetLevel() - 5)) // same result as before (the old mixed compare did this conversion implicitly)
+                if (lowestLevel + 5 < creature->GetLevel()) // not "level - 5": below level 5 that wrapped around, and everybody in a group was nerfed
                 {
                     NerfHerderHelper::UpdatePlayerParty(creature, lowestLevel);
                 }
@@ -994,188 +635,12 @@ public:
         }
     }
 
-    static void PvPBattlegroundOnKill(Player* player)
-    {
-        // this is running at the end of a battleground, so we multiply
-        // by the honorable kill count that the player had
-
-        if (!NerfHerder_Enabled) return;
-        if (!NerfHerder_Battleground_Enabled) return;
-
-        // if not battleground, bail
-        if (!player->GetMap()->IsBattlegroundOrArena()) return;
-
-        // arenas are winner-take-all: no per-kill rewards (a win pays NerfHerder.Arena.Unrated.Win.APReward)
-        if (player->GetMap()->IsBattleArena()) return;
-
-        if (NerfHerder_Battleground_PerKill_GoldReward)
-        {
-            NerfHerderHelper::GrantRewardGold(player, NerfHerder_Battleground_PerKill_GoldReward);
-        }
-
-        if (NerfHerder_Battleground_PerKill_HKReward)
-        {
-            NerfHerderHelper::GrantRewardHK(player, NerfHerder_Battleground_PerKill_HKReward);
-        }
-
-        if (NerfHerder_Battleground_PerKill_HonorReward)
-        {
-            NerfHerderHelper::GrantRewardHonor(player, NerfHerder_Battleground_PerKill_HonorReward);
-        }
-
-        if (NerfHerder_Battleground_PerKill_APReward)
-        {
-            NerfHerderHelper::GrantRewardArena(player, NerfHerder_Battleground_PerKill_APReward);
-        }
-
-        if (NerfHerder_Battleground_PerKill_RepReward)
-        {
-            uint32 faction_id = NerfHerderHelper::GetBattlegroundFactionId(player);
-            if (faction_id)
-            {
-                NerfHerderHelper::GrantRewardRep(player, faction_id, NerfHerder_Battleground_PerKill_RepReward);
-            }
-        }
-
-        if (NerfHerder_Battleground_PerKill_XPReward)
-        {
-            // this should be a float but I don't want to fix it (so turning it off)
-            //NerfHerderHelper::GrantRewardXP(player, NerfHerder_Battleground_PerKill_XPReward);
-        }
-    }
-
-    static void PvPWorldOnKill(Player* player, Creature* killed)
-    {
-        if (!NerfHerder_Enabled) return;
-        if (!NerfHerder_Honor_Enabled) return;
-
-        // This was all taken straight from HonorGuard mod, but tweaked to
-        // give honor on any pvp flagged creature.
-        // https://github.com/azerothcore/mod-gain-honor-guard/blob/master/src/GainHonorGuard.cpp
-
-        // catch errors
-        if (player->GetMap()->IsDungeon() || player->GetMap()->IsRaid() || player->GetMap()->IsBattlegroundOrArena()) return;
-
-        // only creatures give world honor (a null here used to crash the server when a player died: the old test was "killed ||" instead of "killed &&")
-        if (!killed) return;
-
-        if (player->IsAlive() && !player->HasAura(SPELL_AURA_PLAYER_INACTIVE))
-        {
-            if (!killed->HasAuraType(SPELL_AURA_NO_PVP_CREDIT))
-            {
-                if ((NerfHerder_Honor_Enabled && killed->IsPvP()))
-                {
-                    int honor = -1; //Honor is added as an int
-                    float honor_f = (float)honor; //Convert honor to float for calculations
-                    player->UpdateHonorFields();
-
-                    //Determine level that is gray
-                    uint8 k_level = player->GetLevel();
-                    uint8 k_grey = Acore::XP::GetGrayLevel(k_level);
-                    uint8 v_level = killed->GetLevel();
-
-                    // handle grey setting
-                    float honor_multiplier = NerfHerder_Honor_Rate;
-                    if (v_level <= k_grey) // if npc was too low
-                    {
-                        if (NerfHerder_Honor_GreyEnabled)
-                        {
-                            v_level = k_grey + 1; // treat npc as just above limit
-                            honor_multiplier = NerfHerder_Honor_GreyRate;
-                        }
-                    }
-
-                    // If guard or elite is grey to the player then no honor rewarded
-                    if (v_level > k_grey)
-                    {
-                        honor_f = ceil(Acore::Honor::hk_honor_at_level_f(k_level) * (v_level - k_grey) / (k_level - k_grey));
-
-                        // count the number of playerkills in one day
-                        player->ApplyModUInt32Value(PLAYER_FIELD_KILLS, 1, true);
-                        // and those in a lifetime
-                        player->ApplyModUInt32Value(PLAYER_FIELD_LIFETIME_HONORABLE_KILLS, 1, true);
-                        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_EARN_HONORABLE_KILL);
-                        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_HK_CLASS, killed->getClass());
-                        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_HK_RACE, killed->getRace());
-                        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_HONORABLE_KILL_AT_AREA, player->GetAreaId());
-                        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_HONORABLE_KILL, 1, 0, killed);
-
-                        if (killed != nullptr)
-                        {
-                            // apply honor multiplier from aura (not stacking-get highest)
-                            AddPct(honor_f, player->GetMaxPositiveAuraModifier(SPELL_AURA_MOD_HONOR_GAIN_PCT));
-                        }
-
-                        //Custom Gain Honor Rate
-                        if (honor_multiplier)
-                        {
-                            honor_f *= honor_multiplier;
-                        }
-                        else
-                        {
-                            honor_f *= sWorld->getRate(RATE_HONOR);
-                        }
-
-                        //sLog->outError("%u: gained honor with a rate: %0.2f", player->GetGUID(), sWorld->getRate(RATE_HONOR));
-
-                        // Convert Honor Back to an int to add to player
-                        honor = int32(honor_f);
-
-                        // if honor is actually to be given...
-                        if (honor > 0)
-                        {
-                            // add honor points to player
-                            player->ModifyHonorPoints(honor);
-                            player->ApplyModUInt32Value(PLAYER_FIELD_TODAY_CONTRIBUTION, honor, true);
-
-                            // announce to player if honor was gained
-                            //std::ostringstream ss;
-                            //ss << "|cff2196f3You have been awarded " << honor << " honor.|r";
-                            //ChatHandler(player->GetSession()).PSendSysMessage(ss.str().c_str());
-
-                            // give plunder
-                            if (NerfHerder_Honor_PlunderEnabled)
-                            {
-                                uint32_t currentmoney = player->GetMoney();
-                                uint32_t givenmoney = (v_level * NerfHerder_Honor_PlunderAmountPerLevel); // the creature's level in silver
-
-                                // random +-20% (the core's shared generator)
-                                double randomPercentage = frand(0.8f, 1.2f);
-
-                                // Apply the random percentage to modify givenmoney
-                                uint32_t modifiedmoney = static_cast<uint32_t>(givenmoney * randomPercentage);
-
-                                // give them reward
-                                player->SetMoney(currentmoney + modifiedmoney);
-
-                                // report
-                                //std::ostringstream ss;
-                                //ss << "|cffffc107You have recovered " << (modifiedmoney / 100) << " silver.|r";
-                                //ChatHandler(player->GetSession()).PSendSysMessage(ss.str().c_str());
-                            }
-
-                            // apply world buff (if applicable)
-                            NerfHerderHelper::ApplyWorldBuff(player);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     static uint32 NerfIncomingHeals(Unit* patient, Unit* /*healer*/, uint32 amount, uint32 /*spellID*/ = 0)
     {
         float famount = static_cast<float>(amount);
 
         // catch errors...
         if (!patient) return static_cast<uint32>(amount);
-
-        // if battleground...
-        if (NerfHerder_Battleground_Enabled)
-        {
-            if (patient->GetMap()->IsBattlegroundOrArena())
-                famount = famount * NerfHerder_Battleground_HealingRate;
-        }
 
         // if custom end game fixes...
         if (NerfHerder_RaidFixes_Enabled)
@@ -1201,13 +666,6 @@ public:
         // catch errors...
         if (!victim || !attacker) return static_cast<uint32>(fdamage);
 
-        // if battleground...
-        if (NerfHerder_Battleground_Enabled)
-        {
-            if (victim->GetMap()->IsBattlegroundOrArena())
-                fdamage = fdamage * NerfHerder_Battleground_DamageRate;
-        }
-
         // if heroic...
         if (NerfHerder_Heroics_Enabled)
         {
@@ -1218,13 +676,13 @@ public:
 
                 // We don't want ourselves to be nerfed in heroic instances!
 
-                // CHANGE CONDITION IF NOT USING NPCBOTS!!
                 if (attacker->IsPlayer() || NhIsBotUnit(attacker, 0))
                     isPlayerOrBotControlled = true;
 
-                if (attacker->IsPet() && attacker->GetOwner())
+                // pets, and also totems and other helpers
+                if (Unit* owner = attacker->GetOwner())
                 {
-                     if (attacker->GetOwner()->IsPlayer())
+                    if (owner->IsPlayer() || NhIsBotUnit(owner, 0))
                         isPlayerOrBotControlled = true;
                 }
 
@@ -1314,8 +772,7 @@ https://wago.tools/db2/AreaTable?build=3.4.0.43659&page=1
 
 std::unordered_map<uint32_t, TownData> NerfHerderHelper::townDataMap =
 {
-    // These are the towns wherein all NPCs will be flagged as PVP,
-    // yield honor, and nerfed to zone appropriate levels.
+    // These are the towns wherein all NPCs will be nerfed to zone appropriate levels.
 
     // This data may be imperfect and I will fix as I discover mistakes.
 
@@ -1883,47 +1340,6 @@ class NerfHerderUnit : public UnitScript
 public:
     NerfHerderUnit() : UnitScript("NerfHerderUnit") {}
 
-    // CROWD CONTROL in battlegrounds and arenas: a stun, fear, disorient (polymorph, sap ...), root, silence, disarm, pacify or charm that has JUST been applied lasts
-    // only NerfHerder.CC.*DurationRate of its normal time (never below NerfHerder.CC.MinDurationMs, never longer than before). Same technique as mod-autobalance
-    // (UnitScript::OnAuraApply, then Aura::SetMaxDuration / SetDuration); diminishing returns have already been applied to the duration by then.
-    void OnAuraApply(Unit* unit, Aura* aura) override
-    {
-        if (!NerfHerder_Enabled || !NerfHerder_CC_Enabled || !unit || !aura)
-            return;
-
-        Map* map = unit->GetMap();
-        if (!map || !map->IsBattlegroundOrArena())
-            return;
-
-        // only a fresh application with a real duration (refreshes and permanent auras are left alone)
-        int32 const maxDuration = aura->GetMaxDuration();
-        if (maxDuration <= 0 || aura->GetDuration() != maxDuration)
-            return;
-
-        // a crowd control effect the caster put on SOMEONE ELSE
-        Unit* caster = aura->GetCaster();
-        if (!caster || caster == unit)
-            return;
-        if (!(aura->HasEffectType(SPELL_AURA_MOD_STUN) || aura->HasEffectType(SPELL_AURA_MOD_FEAR) || aura->HasEffectType(SPELL_AURA_MOD_CONFUSE) ||
-              aura->HasEffectType(SPELL_AURA_MOD_ROOT) || aura->HasEffectType(SPELL_AURA_MOD_SILENCE) || aura->HasEffectType(SPELL_AURA_MOD_DISARM) ||
-              aura->HasEffectType(SPELL_AURA_MOD_PACIFY) || aura->HasEffectType(SPELL_AURA_MOD_CHARM) || aura->HasEffectType(SPELL_AURA_MOD_POSSESS)))
-            return;
-
-        float const rate = map->IsBattleArena() ? NerfHerder_CC_Arena_DurationRate : NerfHerder_CC_Battleground_DurationRate;
-        if (rate >= 1.0f)
-            return;
-
-        int32 newDuration = static_cast<int32>(static_cast<float>(maxDuration) * (rate > 0.0f ? rate : 0.0f));
-        int32 const floorMs = static_cast<int32>(NerfHerder_CC_MinDurationMs);
-        if (newDuration < floorMs)
-            newDuration = floorMs;
-        if (newDuration >= maxDuration)
-            return;
-
-        aura->SetMaxDuration(newDuration);
-        aura->SetDuration(newDuration);
-    }
-
     void ModifyPeriodicDamageAurasTick(Unit* victim, Unit* attacker, uint32& damage, SpellInfo const* spellInfo)
     {
         // catch errors
@@ -1973,59 +1389,6 @@ public:
         // modify damage
         damage = static_cast<int32>(udamage);
     }
-
-    void OnUnitDeath(Unit* unit, Unit* killer)
-    {
-        // catch errors
-        if (!NerfHerder_Enabled) return;
-        if (!unit || !killer) return;
-
-        // save some overhead by not running this in dungeons or raids
-        if (unit->GetMap()->IsDungeon() || unit->GetMap()->IsRaid()) return;
-
-        // Who gets the credit: the killer and their group (owner decision 2026-11-27; it used to be everybody nearby).
-        // The killer may be the player, a pet / charmed unit of the player, or an npcbot (or bot pet) of the player.
-        Player* killerPlayer = killer->GetCharmerOrOwnerPlayerOrPlayerItself();
-        if (!killerPlayer && NhIsBotUnit(killer, 0))
-        {
-            if (Creature* botKiller = killer->ToCreature())
-                killerPlayer = botKiller->GetBotOwner();
-        }
-        // CRASH FIX 2026-11-27: a free / wandering bot (or its pet) has no owner, and NpcBots then stores the BOT ITSELF cast to Player* as its "owner"
-        // (bot_ai.cpp: master = reinterpret_cast<Player*>(me)). Calling GetGroup() on it read garbage. Only a real player counts.
-        if (!killerPlayer || killerPlayer->GetTypeId() != TYPEID_PLAYER) return;
-
-        // Get the unit's team/faction when it was alive
-        TeamId killedTeam = TEAM_NEUTRAL;
-        if (Player* killedPlayer = unit->ToPlayer())
-        {
-            killedTeam = killedPlayer->GetTeamId();
-        }
-
-        auto reward = [&](Player* player)
-        {
-            // alive, within reward distance of the kill, and of the other faction
-            if (!player->IsAlive() || !player->IsAtGroupRewardDistance(unit) || player->GetTeamId() == killedTeam)
-                return;
-
-            // battleground logic
-            NerfHerderHelper::PvPBattlegroundOnKill(player);
-
-            // world logic (only for creatures: unit->ToCreature() is null when a player died)
-            NerfHerderHelper::PvPWorldOnKill(player, unit->ToCreature());
-        };
-
-        if (Group* group = killerPlayer->GetGroup())
-        {
-            for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
-                if (Player* member = itr->GetSource())
-                    reward(member);
-        }
-        else
-        {
-            reward(killerPlayer);
-        }
-    }
 };
 
 class NerfHerderCreature : public AllCreatureScript
@@ -2033,23 +1396,25 @@ class NerfHerderCreature : public AllCreatureScript
 public:
     NerfHerderCreature() : AllCreatureScript("NerfHerderCreature") {}
 
-    void OnAllCreatureUpdate(Creature* creature, uint32 /*diff*/)
+    void OnAllCreatureUpdate(Creature* creature, uint32 diff)
     {
         // catch errors...
         if (!creature) return;
         if (!NerfHerder_Enabled) return;
         if (!creature->IsAlive())
         {
-            NerfHerderHelper::GetInfo(creature)->world_checked = 0;     // it may come back with another level, and without the forced PvP flag
+            if (!creature->GetMap()->Instanceable())
+                NerfHerderHelper::GetInfo(creature)->world_checked = 0;     // it may come back with another level
             return;
         }
 
         // only run once a second
-        if (!NerfHerderHelper::HasTimeElapsed(creature, 1)) return;
+        if (!NerfHerderHelper::OncePerSecond(creature, diff) || creature->IsDuringRemoveFromWorld()) return;
 
         // add any blanket debuffs (only effects world): decided ONCE, on the first update after the creature enters the world or respawns. After that only a creature
         // that was nerfed before is looked at again (an evade takes the nerf off and it has to be put back on); the rest are skipped.
         // Not while it runs home: a guard that chased somebody out of town is not in a town area then (IsFieldAgent), so it got its real level back and kept it.
+        if (!creature->GetMap()->Instanceable())
         {
             NerfHerderCreatureInfo* worldInfo = NerfHerderHelper::GetInfo(creature);
             if ((!worldInfo->world_checked || !worldInfo->is_brand_new) && !creature->IsInEvadeMode())
@@ -2304,7 +1669,7 @@ class NerfHerderPlayer : public PlayerScript
 public:
     NerfHerderPlayer() : PlayerScript("NerfHerderPlayer") {}
 
-    void OnPlayerUpdate(Player* player, uint32 /*p_time*/)
+    void OnPlayerUpdate(Player* player, uint32 diff)
     {
         // catch errors
         if (!player) return;
@@ -2312,7 +1677,7 @@ public:
         if (!NerfHerder_Enabled) return;
 
         // only run once a second
-        if (!NerfHerderHelper::HasTimeElapsed(player, 1)) return;
+        if (!NerfHerderHelper::OncePerSecond(player, diff) || player->IsDuringRemoveFromWorld()) return;
 
         // add any debuffs for when playing w/ lower level teammates
         NerfHerderHelper::ProcessPlayerParty(player);
@@ -2344,138 +1709,6 @@ public:
                 }
             }
         } // end raid fixes
-    }
-};
-
-class NerfHerderBattleground: public AllBattlegroundScript
-{
-public:
-    NerfHerderBattleground() : AllBattlegroundScript("NerfHerderBattleground") {}
-
-    // leaving (or logging out of) an unrated arena that is still being played counts as a loss: it costs arena points, like losing.
-    // A match that has already ended (STATUS_WAIT_LEAVE) or has not started (gates closed) costs nothing.
-    void OnBattlegroundRemovePlayerAtLeave(Battleground* bg, Player* player)
-    {
-        if (!NerfHerder_Enabled || !NerfHerder_Arena_Unrated_Enabled || !NerfHerder_Arena_Unrated_Leave_APCost) return;
-        if (!bg->isArena() || bg->isRated() || bg->GetStatus() != STATUS_IN_PROGRESS) return;
-
-        NerfHerderHelper::TakeArenaPoints(player, NerfHerder_Arena_Unrated_Leave_APCost, 1);
-    }
-
-    void OnBattlegroundEndReward(Battleground* bg, Player* player, TeamId winnerTeamId)
-    {
-        if (!NerfHerder_Enabled) return;
-
-        // unrated arena games: extra arena points (independent of the battleground settings below)
-        if (NerfHerder_Arena_Unrated_Enabled && bg->isArena() && !bg->isRated())
-        {
-            // ignore games that ended almost immediately (e.g. the other side never showed up)
-            bool const long_enough = bg->GetStartTime() >= uint32_t(bg->GetStartDelayTime()) + NerfHerder_Arena_Unrated_MinDuration * 1000;
-            if (long_enough && winnerTeamId != TEAM_NEUTRAL)
-            {
-                // arena teams are assigned per match (they can differ from the player's faction)
-                if (player->GetBgTeamId() == winnerTeamId)
-                {
-                    if (NerfHerder_Arena_Unrated_Win_APReward)
-                        NerfHerderHelper::GrantRewardArena(player, NerfHerder_Arena_Unrated_Win_APReward, 1);
-                }
-                else
-                {
-                    if (NerfHerder_Arena_Unrated_Lose_APReward)
-                        NerfHerderHelper::GrantRewardArena(player, NerfHerder_Arena_Unrated_Lose_APReward, 1);
-
-                    // losing costs arena points
-                    if (NerfHerder_Arena_Unrated_Lose_APCost)
-                        NerfHerderHelper::TakeArenaPoints(player, NerfHerder_Arena_Unrated_Lose_APCost, 1);
-                }
-            }
-        }
-
-        // arenas are paid by the arena settings above only (otherwise a win would also collect the battleground
-        // win rewards below, e.g. NerfHerder.Battleground.Win.APReward on top of the arena points)
-        if (bg->isArena()) return;
-
-        if (!NerfHerder_Battleground_Enabled) return;
-
-        // if not battleground, bail
-        if (!player->GetMap()->IsBattlegroundOrArena()) return;
-
-        // get reputation faction id, if available
-        uint32 faction_id = NerfHerderHelper::GetBattlegroundFactionId(player);
-
-        // if winner...
-        if (player->GetTeamId() == winnerTeamId)
-        {
-            if (NerfHerder_Battleground_Win_GoldReward)
-            {
-                NerfHerderHelper::GrantRewardGold(player, NerfHerder_Battleground_Win_GoldReward, 1);
-            }
-
-            if (NerfHerder_Battleground_Win_HKReward)
-            {
-                NerfHerderHelper::GrantRewardHK(player, NerfHerder_Battleground_Win_HKReward, 1);
-            }
-
-            if (NerfHerder_Battleground_Win_HonorReward)
-            {
-                NerfHerderHelper::GrantRewardHonor(player, NerfHerder_Battleground_Win_HonorReward, 1);
-            }
-
-            if (NerfHerder_Battleground_Win_APReward)
-            {
-                NerfHerderHelper::GrantRewardArena(player, NerfHerder_Battleground_Win_APReward, 1);
-            }
-
-            if (NerfHerder_Battleground_Win_RepReward)
-            {
-                if (faction_id)
-                {
-                    NerfHerderHelper::GrantRewardRep(player, faction_id, NerfHerder_Battleground_Win_RepReward, 1);
-                }
-            }
-
-            if (NerfHerder_Battleground_Win_XPReward)
-            {
-                NerfHerderHelper::GrantRewardXP(player, NerfHerder_Battleground_Win_XPReward, 1);
-            }
-        }
-
-        // if loser
-        else
-        {
-            if (NerfHerder_Battleground_Lose_GoldReward)
-            {
-                NerfHerderHelper::GrantRewardGold(player, NerfHerder_Battleground_Lose_GoldReward, 1);
-            }
-
-            if (NerfHerder_Battleground_Lose_HKReward)
-            {
-                NerfHerderHelper::GrantRewardHK(player, NerfHerder_Battleground_Lose_HKReward, 1);
-            }
-
-            if (NerfHerder_Battleground_Lose_HonorReward)
-            {
-                NerfHerderHelper::GrantRewardHonor(player, NerfHerder_Battleground_Lose_HonorReward, 1);
-            }
-
-            if (NerfHerder_Battleground_Lose_APReward)
-            {
-                NerfHerderHelper::GrantRewardArena(player, NerfHerder_Battleground_Lose_APReward, 1);
-            }
-
-            if (NerfHerder_Battleground_Lose_RepReward)
-            {
-                if (faction_id)
-                {
-                    NerfHerderHelper::GrantRewardRep(player, faction_id, NerfHerder_Battleground_Lose_RepReward, 1);
-                }
-            }
-
-            if (NerfHerder_Battleground_Lose_XPReward)
-            {
-                NerfHerderHelper::GrantRewardXP(player, NerfHerder_Battleground_Lose_XPReward, 1);
-            }
-        }
     }
 };
 
@@ -2543,7 +1776,7 @@ public:
         return true;
     }
 
-    // .nerf auras : what the nerf / buff auras (89501 - 89508: party nerf, world nerf, druid buff) look like on the selected unit (a creature, a player, a bot), or on you when
+    // .nerf auras : what the nerf / buff auras (89501 - 89509: party nerf, world nerf, druid buff) look like on the selected unit (a creature, a player, a bot), or on you when
     // nothing is selected. For every one that is present: each effect's amount as the server uses it, whether the effect is enabled, and the base amount it stores.
     static bool HandleAuras(ChatHandler* handler)
     {
@@ -2555,7 +1788,7 @@ public:
 
         handler->PSendSysMessage("NerfHerder auras on {} (level {}, health {}/{}):", target->GetName(), target->GetLevel(), target->GetHealth(), target->GetMaxHealth());
         uint32 shown = 0;
-        for (uint32 id = 89501; id <= 89508; ++id)
+        for (uint32 id = 89501; id <= 89509; ++id)
         {
             Aura* aura = target->GetAura(id);
             if (!aura)
@@ -2569,7 +1802,7 @@ public:
             handler->PSendSysMessage("  {}: stack {}, duration {} {}", id, aura->GetStackAmount(), aura->GetDuration(), effects);
         }
         if (!shown)
-            handler->SendSysMessage("  none of the auras 89501 - 89508 are on it.");
+            handler->SendSysMessage("  none of the auras 89501 - 89509 are on it.");
         return true;
     }
 };
@@ -2582,6 +1815,5 @@ void AddNerfHerderScripts()
     new NerfHerderCreature();
     new NerfHerderPlayer();
     new NerfHerderUnit();
-    new NerfHerderBattleground();
     new NerfHerderCommand();
 }
