@@ -129,7 +129,7 @@ This raid/quest is [bugged](https://github.com/chromiecraft/chromiecraft/issues/
     - Cleave does 10x damage
 
 - Prince Malchezaar
-    - Enfeeble triggers a heal to help you recover
+    - Enfeeble triggers a heal to help you recover (10% of your health each second)
 
 ### Magtheridon's Lair
 

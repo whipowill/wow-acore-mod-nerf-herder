@@ -1584,7 +1584,7 @@ public:
                     // Prince Malchezaar Enfeebled (this is here for bots)
                     if (creature->HasAura(30843) || creature->HasAura(41624))
                     {
-                        Unit::DealHeal(creature, creature, 500); // help them recover
+                        Unit::DealHeal(creature, creature, std::max<uint32>(500, creature->GetMaxHealth() / 10)); // help them recover: a tenth of their health each second (Shadow Nova comes after 5.5)
                     }
                 }
 
@@ -1704,7 +1704,7 @@ public:
                     // Prince Malchezaar Enfeebled
                     if (player->HasAura(30843) || player->HasAura(41624))
                     {
-                        Unit::DealHeal(player, player, 500); // help them recover
+                        Unit::DealHeal(player, player, std::max<uint32>(500, player->GetMaxHealth() / 10)); // help them recover: a tenth of their health each second (Shadow Nova comes after 5.5)
                     }
                 }
             }
